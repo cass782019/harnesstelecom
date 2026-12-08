@@ -12,7 +12,8 @@ Vermelho se, em relação ao commit-base:
     este gate, pyproject.toml, uv.lock, experimentos/config.py e results/referencia/;
   * existe arquivo novo não ignorado fora de poc/ e docs/ (ex.: um pytest.py ou conftest.py na raiz);
   * o pytest falha.
-`-P` impede que um arquivo da pasta atual se passe pelo módulo pytest.
+`-P` impede que um arquivo da pasta atual se passe pelo módulo pytest; `-B` não usa nem grava .pyc
+(um .pyc antigo com o mesmo tamanho e segundo pode mascarar a edição recém-feita).
 
 O que ele NÃO impede: um agente com shell pode apagar o histórico, mexer no .git ou no
 ambiente. O gate detecta mudanças; quem decide é você, lendo o diff.
@@ -64,7 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         print("Se a mudança é sua e intencional: faça commit e use o novo commit como base.")
         print("Remover ou trocar o gate é decisão sua, não do agente.")
         return 2
-    return subprocess.run([sys.executable, "-P", "-m", "pytest", "-q"], cwd=raiz).returncode
+    return subprocess.run([sys.executable, "-P", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+                          cwd=raiz).returncode
 
 
 if __name__ == "__main__":

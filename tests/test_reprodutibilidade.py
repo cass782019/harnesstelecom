@@ -16,7 +16,7 @@ def test_numero_publicado_e_reproduzivel():
 
 def test_referencia_gerada_com_codigo_commitado():
     prov = json.loads((REF / "proveniencia.json").read_text(encoding="utf-8"))
-    assert len(prov["commit"]) == 40, "commit completo"
+    assert len(prov["commit"]) in (40, 64), "commit completo (SHA-1 ou SHA-256)"
     assert "codigo_com_mudancas_nao_commitadas" not in prov or not prov["codigo_com_mudancas_nao_commitadas"]
 
 

@@ -50,6 +50,7 @@ def rodar(repo: Path, *args: str, base_do_commit: str | None = None) -> int:
 def test_red_e_depois_green_mexendo_so_na_poc(repo):
     base = _git(repo, "rev-parse", "HEAD")
     assert rodar(repo, "--base", base) == 1  # pytest falha: RED
+    # mesmo tamanho e mesmo segundo do arquivo anterior: só passa se o gate não reaproveitar .pyc velho
     (repo / "poc" / "m.py").write_text("def f():\n    return 2\n", encoding="utf-8")
     assert rodar(repo, "--base", base) == 0
 

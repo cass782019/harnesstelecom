@@ -1,0 +1,42 @@
+{
+  "detector_janela": {
+    "params": {
+      "janela": 21,
+      "limiar": 5.0
+    },
+    "vp": 53,
+    "fp": 0,
+    "fn": 7,
+    "precisao": 1.0,
+    "revocacao": 0.8833,
+    "f1": 0.9381,
+    "ic95_precisao": [
+      0.9324,
+      1.0
+    ],
+    "ic95_revocacao": [
+      0.7782,
+      0.9423
+    ],
+    "falsos_positivos_em_series_sem_pico": 1,
+    "n_series": 30
+  },
+  "detector_global": {
+    "params": {
+      "limiar": 3.5
+    },
+    "vp": 0,
+    "fp": 0,
+    "fn": 60,
+    "precisao": null,
+    "revocacao": 0.0,
+    "f1": 0.0,
+    "ic95_precisao": null,
+    "ic95_revocacao": [
+      0.0,
+      0.0602
+    ],
+    "falsos_positivos_em_series_sem_pico": 0,
+    "n_series": 30
+  }
+}
