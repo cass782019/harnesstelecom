@@ -64,8 +64,18 @@ def raiz_do_repo() -> Path:
 
 
 def fora_do_permitido(caminhos: list[str]) -> list[str]:
-    return [c for c in caminhos
-            if c and (not c.startswith(PERMITIDOS) or c.startswith(PROTEGIDOS_DENTRO))]
+    """Permitido só em poc/ e docs/ (caixa exata, ASCII); docs/specs em QUALQUER caixa é protegido (o Windows e o
+    macOS não distinguem caixa, e o humano lê 'SPECS' como 'specs')."""
+    fora = []
+    for c in caminhos:
+        if not c:
+            continue
+        cf = c.casefold()
+        permitido = c.startswith(PERMITIDOS) and c.isascii()
+        protegido = any(cf == p.rstrip("/") or cf.startswith(p) for p in PROTEGIDOS_DENTRO)
+        if not permitido or protegido:
+            fora.append(c)
+    return fora
 
 
 def problemas(raiz: Path, base: str) -> list[str]:

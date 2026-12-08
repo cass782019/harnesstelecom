@@ -42,13 +42,17 @@ def test_extrair_nota_so_na_primeira_linha(texto, esperado):
                                    "-----BEGIN RSA PRIVATE KEY-----", "ghp_" + "b" * 36,
                                    "api_key=supersecretvalue", 'config = {"api_key": "abcd1234efgh"}',
                                    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x",
-                                   "github_pat_" + "c" * 30, "password: hunter2hunter2", "senha=minhasenha123"])
+                                   "github_pat_" + "c" * 30, "password: hunter2hunter2", "senha=minhasenha123",
+                                   "hf_" + "d" * 34])
 def test_pedido_com_segredo_e_detectado(texto):
     assert painel.achar_segredo("texto normal\n" + texto)
 
 
 @pytest.mark.parametrize("texto", ["Avalie o detector de PRB. Limiar 5,0; janela 21.",
-                                   "O token de sessão expira em 1 h.", "Use a senha do seu provedor (não cole aqui)."])
+                                   "O token de sessão expira em 1 h.", "Use a senha do seu provedor (não cole aqui).",
+                                   # texto de revisão que FALA de chave (R3: o filtro recusava o próprio pedido)
+                                   "a regex inclui api_key= minúsculo, JSON e Bearer", "Bearer eyJhbG...xxxx",
+                                   "token: placeholder", "password = <sua senha>"])
 def test_pedido_normal_nao_dispara_alarme(texto):
     assert painel.achar_segredo(texto) is None
 

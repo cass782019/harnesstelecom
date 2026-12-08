@@ -208,6 +208,16 @@ def test_pdf_de_norma_novo_em_docs_specs_e_vermelho(repo, lancador):
     assert gate_goal(repo, lancador, base) == 2
 
 
+@pytest.mark.parametrize("caminho", ["docs/SPECS/x.pdf", "docs/Specs/x.pdf", "docs/specs", "docs/spécs.pdf"])
+def test_variantes_de_docs_specs_e_nao_ascii_sao_vermelhas(repo, lancador, caminho):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    alvo = repo / caminho
+    alvo.parent.mkdir(parents=True, exist_ok=True)
+    alvo.write_bytes(b"%PDF-1.4 falso")
+    assert gate_goal(repo, lancador, base) == 2
+
+
 def test_docs_narrativo_continua_permitido(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     verde(repo)

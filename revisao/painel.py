@@ -42,11 +42,15 @@ TIMEOUT_S = 1800
 NOTA_RX = re.compile(r"\W*NOTA\s*[:=]\s*\**\s*(\d{1,2}(?:[.,]\d{1,2})?)(?:\s*/\s*10)?\**"
                      r"(?:\s*(?:[—–-]\s*\S.*|\(.*\)\s*\S*.*)?)?", re.IGNORECASE)
 ID_RX = re.compile(r"[a-z0-9_-]{1,32}")
+_VALOR_CHAVE = r"(?:(?=[A-Za-z0-9_\-+/=]*\d)[A-Za-z0-9_\-+/=]{8,}|[A-Za-z0-9_\-+/=]{16,})(?![^\s\"',;)])"
 SEGREDO_RX = re.compile(
     r"(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
-    r"|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|hf_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    r"|[\"']?\b[A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d|senha)[\"']?\s*[:=]\s*[\"']?[^\s\"',]{8,})",
+    # nome de chave + valor com CARA de chave (ASCII, sem espaço): 8+ caracteres com dígito, ou 16+ caracteres.
+    # "api_key= minúsculo" e "token: placeholder" (texto de documentação) não disparam.
+    r"|[\"']?\b[A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d|senha)[\"']?\s*[:=]\s*[\"']?"
+    + _VALOR_CHAVE + r")",
     re.IGNORECASE)
 # SOUL.md padrão do Hermes (hermes_cli/default_soul.py, v0.20.6). Um perfil de revisor não deve ter outro.
 SOUL_PADRAO = (
