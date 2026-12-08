@@ -1,5 +1,12 @@
 {
-  "comando": "python -m experimentos.rodar_validacao --saida results/referencia",
+  "argv": [
+    "--saida",
+    "results/referencia",
+    "--sobrescrever"
+  ],
+  "flags_python": {
+    "-B": true
+  },
   "sementes_validacao": [
     101,
     102,
@@ -38,7 +45,17 @@
     3,
     7
   ],
-  "commit": "5cfb1d50a3f69f090cff9da4a488856e2d78793e3b52413885802bd2b1726014",
+  "commit": "94b8f6ceba1014dfc5feb3881ff3cbc4364ede0404d8d63161be3aaf2ebab402",
+  "sha256_fontes": {
+    "experimentos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "experimentos/ajustar.py": "25dfc34e4de23f2457f94e6ed781f8dadebae5530462813716103e9dd1720195",
+    "experimentos/config.py": "1866c0ad9fb8094b0104ab1e9caaecd9135e49114cd11fc37a1d1212cf2268c7",
+    "experimentos/metricas.py": "64678ed42513893107cd1f4a258aa4ddf03b0e8a7f7abfae6a6ebbb891ae7260",
+    "experimentos/rodar_validacao.py": "d904df6472cab4971723efbb14a2b56ee7e98ba551d5ed4daf71418f67c794c4",
+    "poc/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "poc/detector.py": "e1b8786d226726ca499c387de7a756fd89c37464afebbdbbf1d5f9f3d1daee55",
+    "poc/kpi_sintetico.py": "b440ad46e19617c21c69d3f029fae242ad07c002476e1ba5e33e8941045a127e"
+  },
   "uv_lock_sha256": "dc307be19b1a083d8fdc4cc147f232788aceff18215f1e1322fa669b0a15cd20",
   "python": "3.13.14",
   "dados": "sintéticos (poc/kpi_sintetico.py); nenhum dado de operadora"

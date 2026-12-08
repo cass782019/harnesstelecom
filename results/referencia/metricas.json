@@ -19,24 +19,29 @@
       0.9423
     ],
     "falsos_positivos_em_series_sem_pico": 1,
+    "n_series_sem_pico": 30,
     "n_series": 30
   },
   "detector_global": {
     "params": {
-      "limiar": 3.5
+      "limiar": 1.5
     },
-    "vp": 0,
-    "fp": 0,
-    "fn": 60,
-    "precisao": null,
-    "revocacao": 0.0,
-    "f1": 0.0,
-    "ic95_precisao": null,
-    "ic95_revocacao": [
-      0.0,
-      0.0602
+    "vp": 50,
+    "fp": 72,
+    "fn": 10,
+    "precisao": 0.4098,
+    "revocacao": 0.8333,
+    "f1": 0.5495,
+    "ic95_precisao": [
+      0.3266,
+      0.4986
     ],
-    "falsos_positivos_em_series_sem_pico": 0,
+    "ic95_revocacao": [
+      0.7197,
+      0.9069
+    ],
+    "falsos_positivos_em_series_sem_pico": 77,
+    "n_series_sem_pico": 30,
     "n_series": 30
   }
 }
