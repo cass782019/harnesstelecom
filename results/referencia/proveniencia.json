@@ -38,7 +38,7 @@
     3,
     7
   ],
-  "commit": "b8831299aa7ebd9a2e06a6d8c8f7a63dddeca35b9f0871465a6533d2c6e61bf9",
+  "commit": "5cfb1d50a3f69f090cff9da4a488856e2d78793e3b52413885802bd2b1726014",
   "uv_lock_sha256": "dc307be19b1a083d8fdc4cc147f232788aceff18215f1e1322fa669b0a15cd20",
   "python": "3.13.14",
   "dados": "sintéticos (poc/kpi_sintetico.py); nenhum dado de operadora"
