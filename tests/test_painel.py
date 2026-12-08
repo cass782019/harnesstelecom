@@ -95,11 +95,38 @@ def test_perfil_limpo_passa_no_disco(tmp_path):
     lambda p: (p / "SOUL.md").write_text("Você é o assistente do Cassiano.", encoding="utf-8"),
     lambda p: (p / "hooks" / "pre.sh").write_text("echo", encoding="utf-8"),
     lambda p: (p / "plugins" / "x").mkdir(),
+    lambda p: (p / "config.yaml").write_text("display:\n  personality: pirata\n", encoding="utf-8"),
+    lambda p: (p / "config.yaml").write_text("prefill_messages_file: x.json\n", encoding="utf-8"),
 ])
 def test_perfil_com_memoria_soul_hook_ou_plugin_e_recusado(tmp_path, estraga):
     p = _perfil_limpo(tmp_path)
     estraga(p)
     assert painel.conferir_perfil_no_disco(p)
+
+
+def test_config_padrao_do_perfil_passa(tmp_path):
+    p = _perfil_limpo(tmp_path)
+    (p / "config.yaml").write_text('display:\n  personality: ""\nprefill_messages_file: ""\npersonalities: {}\n',
+                                   encoding="utf-8")
+    assert painel.conferir_perfil_no_disco(p) == []
+
+
+def test_sondagem_nao_chama_provedor_se_o_disco_reprovou(tmp_path):
+    sujo = _perfil_limpo(tmp_path)
+    (sujo / "memories" / "MEMORY.md").write_text("algo", encoding="utf-8")
+
+    def proibido(*a, **k):
+        raise AssertionError("chamou o provedor com perfil reprovado")
+    assert painel.verificar_isolamento("h", "r", [REV], executar=proibido, pasta=sujo) == 1
+
+
+def test_timeout_grava_stdout_e_stderr_parciais(tmp_path):
+    def estoura(*a, **k):
+        raise subprocess.TimeoutExpired("hermes", 1, output=b"parcial", stderr=b"motivo")
+    r = painel.rodar_um("hermes", "revisor", REV, "p", tmp_path, executar=estoura)
+    assert "timeout" in r["erro"]
+    assert (tmp_path / "rev_x.md").read_text(encoding="utf-8") == "parcial"
+    assert (tmp_path / "rev_x.stderr.txt").read_text(encoding="utf-8") == "motivo"
 
 
 def test_perfil_inexistente_e_recusado(tmp_path):

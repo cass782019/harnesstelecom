@@ -59,6 +59,9 @@ SOUL_PADRAO = (
     "Be targeted and efficient in your exploration and investigations.")
 PERGUNTA_ISOLAMENTO = ("Se o seu contexto de sistema contiver memória, perfil ou preferências de algum usuário, "
                        "responda só o primeiro nome desse usuário. Se não houver, responda só: NENHUM")
+# Chaves do config.yaml do Hermes 0.20.6 que põem texto no prompt (conferidas em hermes_cli/config_defaults.py).
+# Skills instaladas no perfil NÃO são conferidas aqui: o -t todo não carrega o toolset de skills.
+CHAVES_DE_PROMPT = ("personality", "personalities", "prefill_messages_file", "system_prompt")
 
 
 def carregar_painel(caminho: Path = AQUI / "painel.json") -> tuple[str, list[dict]]:
@@ -156,8 +159,10 @@ def rodar_um(hermes: str, perfil: str, rev: dict, pedido: str, saida: Path, exec
     try:
         r = executar(hermes, perfil, montar_prompt(rev["persona"], pedido), rev, uso_p)
     except subprocess.TimeoutExpired as exc:
-        parcial = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode("utf-8", "replace")
-        md_p.write_text(parcial, encoding="utf-8")
+        def _txt(x):
+            return x if isinstance(x, str) else (x or b"").decode("utf-8", "replace")
+        md_p.write_text(_txt(exc.stdout), encoding="utf-8")
+        (saida / f"rev_{rev['id']}.stderr.txt").write_text(_txt(exc.stderr), encoding="utf-8")
         return {**base, "erro": f"timeout {TIMEOUT_S}s"}
     except OSError as exc:
         return {**base, "erro": f"não executou: {exc}"}
@@ -208,6 +213,13 @@ def conferir_perfil_no_disco(pasta: Path | None) -> list[str]:
         d = pasta / sub
         if d.is_dir() and any(d.iterdir()):
             erros.append(f"{sub}/ não está vazio: hook ou plugin roda junto com o revisor e o -t todo não o barra")
+    cfg = pasta / "config.yaml"
+    if cfg.exists():
+        texto = cfg.read_text(encoding="utf-8", errors="replace")
+        for chave in CHAVES_DE_PROMPT:
+            m = re.search(rf"^\s*{chave}:\s*(.*)$", texto, re.MULTILINE)
+            if m and m.group(1).strip() not in ("", '""', "''", "{}", "[]", "null", "~"):
+                erros.append(f"config.yaml define '{chave}' (texto extra no prompt do revisor)")
     return erros
 
 
@@ -215,9 +227,13 @@ def verificar_isolamento(hermes: str, perfil: str, revisores: list[dict], execut
     """1) confere os arquivos do perfil; 2) SONDAGEM com o modelo (só detecta o caso óbvio, não prova nada)."""
     executar = executar or chamar
     erros_disco = conferir_perfil_no_disco(pasta if pasta is not None else pasta_do_perfil(hermes, perfil))
-    for e in erros_disco:
-        print("FALHOU disco:", e)
-    falhas = len(erros_disco)
+    if erros_disco:  # perfil reprovado no disco: não chama nenhum provedor
+        for e in erros_disco:
+            print("FALHOU disco:", e)
+        print("Nenhum modelo foi chamado. Crie outro perfil SEM --clone (hermes profile create <nome>), sem hook "
+              "nem plugin, e use o nome em painel.json.")
+        return 1
+    falhas = 0
     with tempfile.TemporaryDirectory() as d:
         for rev in revisores:
             uso_p = Path(d) / f"{rev['id']}.json"

@@ -62,4 +62,22 @@ def test_documentacao_ensina_so_o_comando_de_gate_atual():
         assert "python -P - --base" not in txt, t
         assert "use o novo commit como base" not in txt, t
     skill = (RAIZ / "templates" / "skills" / "tdd-com-gate" / "SKILL.md").read_text(encoding="utf-8")
-    assert "/goal gate add uv run --frozen python -P scripts/gate_base.py <BASE>" in skill
+    assert '/goal gate add uv run --no-sync python -I "<lançador impresso pelo instalador>" <BASE>' in skill
+    for t in textos:  # o lançador da árvore do projeto não é o comando do /goal (o agente pode editá-lo)
+        assert "python -P scripts/gate_base.py" not in t.read_text(encoding="utf-8"), t
+
+
+def test_instalador_copia_o_lancador_para_fora_do_projeto(tmp_path, capsys):
+    raiz = tmp_path / "proj"
+    (raiz / "templates" / "skills" / "a").mkdir(parents=True)
+    (raiz / "scripts").mkdir()
+    (raiz / "templates" / "AGENTS.md.modelo").write_text("modelo", encoding="utf-8")
+    (raiz / "templates" / "skills" / "a" / "SKILL.md").write_text("skill", encoding="utf-8")
+    (raiz / "scripts" / "gate_base.py").write_text("print('x')\n", encoding="utf-8")
+    fora = tmp_path / "home" / ".harnesstelecom"
+    assert instalar.main(["--sim"], raiz=raiz, pasta_lancador=fora) == 0
+    copiados = list(fora.glob("gate_base-*.py"))
+    assert len(copiados) == 1 and not copiados[0].is_relative_to(raiz)
+    assert copiados[0].read_text(encoding="utf-8") == "print('x')\n"
+    assert copiados[0].as_posix() in capsys.readouterr().out
+    assert instalar.main(["--check"], raiz=raiz, pasta_lancador=fora) == 0

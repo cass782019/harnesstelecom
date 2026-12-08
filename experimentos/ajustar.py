@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sys
 
+from experimentos._isolado import no_filho_isolado, rodar_isolado
 from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA, SEMENTES_AJUSTE
 from experimentos.metricas import contar, f1
 from poc.detector import detectar_global, detectar_janela
@@ -20,6 +21,8 @@ from poc.kpi_sintetico import gerar_serie
 JANELAS = (9, 13, 17, 21, 25)
 LIMIARES = (2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0)
 # O z do detector global é menor (o MAD do dia inteiro é inflado pela carga diurna): a grade dele desce mais.
+# Declarado: esta grade foi estendida para baixo DEPOIS de ver revocação 0 com 3,5 na validação. A escolha (1,5)
+# continua feita só nas sementes de ajuste e fica no interior da grade, mas o desenho da grade viu a validação.
 LIMIARES_GLOBAL = (0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5)
 
 
@@ -52,7 +55,9 @@ def escolher() -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+    args = sys.argv[1:] if argv is None else list(argv)
+    if argv is None and not no_filho_isolado():  # pela linha de comando: processo novo, cache de bytecode vazio
+        return rodar_isolado("experimentos.ajustar", args)
     res = escolher()
     rc = 0
     for nome, publicado in (("janela", PARAMS_JANELA), ("global", PARAMS_GLOBAL)):

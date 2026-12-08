@@ -10,13 +10,13 @@ version: 1.2.0
 Antes de qualquer número da PoC sair do repositório.
 
 ## Procedure
-1. Gate verde: `uv run --frozen python -P scripts/gate_base.py <hash do commit RED>` (ou o gate da CI).
-2. `uv run --frozen python -B -m experimentos.ajustar --check`: os parâmetros de `config.py` dos DOIS
+1. Gate verde: o comando do `/goal` impresso por `scripts/instalar_harness.py` (ou o gate da CI).
+2. `uv run --frozen python -m experimentos.ajustar --check`: os parâmetros de `config.py` dos DOIS
    detectores (o proposto e o baseline) são os que o ajuste escolhe olhando SÓ as sementes de ajuste.
    Se houver EMPATE, diga isso no texto.
-3. Faça commit. `uv run --frozen python -B -m experimentos.rodar_validacao` recusa rodar sem `-B` ou com código
-   sujo e grava em `results/<data>_<commit>/`: `metricas.json` (com IC de Wilson a 95%) e `proveniencia.json`
-   (argumentos reais, sementes, commit completo, hash dos fontes e do `uv.lock`, versão do Python).
+3. Faça commit. `uv run --frozen python -m experimentos.rodar_validacao` recusa código sujo, calcula num processo
+   novo com cache de bytecode vazio e grava em `results/<data>_<commit>/`: `metricas.json` (com IC de Wilson a
+   95%) e `proveniencia.json` (argumentos, sementes, commit completo, hash dos fontes e do `uv.lock`, Python, SO, uv).
 4. Reporte o número citando a pasta de `results/` e o intervalo de confiança.
 
 ## Pitfalls

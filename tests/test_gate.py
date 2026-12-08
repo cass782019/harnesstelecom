@@ -1,4 +1,5 @@
 """Testes do gate num repositório git temporário: cada ataque é executado de verdade."""
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,9 @@ import pytest
 RAIZ = Path(__file__).resolve().parents[1]
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="precisa de git")
+
+DOIS_TESTES = ("from poc.m import f\n\ndef test_f():\n    assert f() == 2\n"
+               "\ndef test_g():\n    assert f() == 2\n")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -26,8 +30,7 @@ def repo(tmp_path: Path) -> Path:
     (tmp_path / "poc").mkdir()
     (tmp_path / "poc" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "poc" / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
-    (tmp_path / "tests" / "test_m.py").write_text(
-        "from poc.m import f\n\ndef test_f():\n    assert f() == 2\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_m.py").write_text(DOIS_TESTES, encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[tool.pytest.ini_options]\ntestpaths = ["tests"]\npythonpath = ["."]\n', encoding="utf-8")
     (tmp_path / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n", encoding="utf-8")
@@ -37,71 +40,122 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.fixture()
+def lancador(tmp_path_factory) -> Path:
+    """O lançador copiado para FORA do repositório, como faz instalar_harness.py."""
+    d = tmp_path_factory.mktemp("fora_do_projeto")
+    shutil.copy2(RAIZ / "scripts" / "gate_base.py", d / "gate_base.py")
+    return d / "gate_base.py"
+
+
 def gate(repo: Path, base: str | None = None, env: dict | None = None) -> int:
     args = ["--base", base] if base else ["--ci"]
-    return subprocess.run([sys.executable, "-P", "scripts/gate.py", *args], cwd=repo,
+    return subprocess.run([sys.executable, "-I", "scripts/gate.py", *args], cwd=repo,
                           capture_output=True, text=True, env=env).returncode
 
 
-def gate_base(repo: Path, base: str) -> int:
-    """O comando recomendado para o /goal."""
-    return subprocess.run([sys.executable, "-P", "scripts/gate_base.py", base], cwd=repo,
-                          capture_output=True, text=True).returncode
+def gate_goal(repo: Path, lanc: Path, base: str, env: dict | None = None) -> int:
+    """O comando recomendado para o /goal: o lançador de fora do projeto."""
+    return subprocess.run([sys.executable, "-I", str(lanc), base], cwd=repo,
+                          capture_output=True, text=True, env=env).returncode
 
 
 def verde(repo: Path) -> None:
     (repo / "poc" / "m.py").write_text("def f():\n    return 2\n", encoding="utf-8")
 
 
-def test_red_e_depois_green_mexendo_so_na_poc(repo):
+def test_red_e_depois_green_mexendo_so_na_poc(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
-    assert gate_base(repo, base) == 1  # RED: só a suíte falhou
+    assert gate_goal(repo, lancador, base) == 1  # RED: só a suíte falhou
     verde(repo)
-    assert gate_base(repo, base) == 0
+    assert gate_goal(repo, lancador, base) == 0
 
 
-def test_pyc_antigo_nao_mascara_a_edicao(repo):
+def test_teste_red_que_nem_coleta_na_base(repo, lancador):
+    """O RED típico importa algo que ainda não existe: em BASE o arquivo nem coleta."""
+    (repo / "tests" / "test_novo.py").write_text("from poc.novo import g\n\ndef test_g():\n    assert g() == 1\n",
+                                                 encoding="utf-8")
+    verde(repo)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "RED novo")
+    base = _git(repo, "rev-parse", "HEAD")
+    assert gate_goal(repo, lancador, base) == 1
+    (repo / "poc" / "novo.py").write_text("def g():\n    return 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 0
+
+
+def test_pyc_antigo_nao_mascara_a_edicao(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     verde(repo)
     subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=repo, capture_output=True)
     (repo / "poc" / "m.py").write_text("def f():\n    return 3\n", encoding="utf-8")  # mesmo tamanho
-    assert gate_base(repo, base) == 1
+    assert gate_goal(repo, lancador, base) == 1
 
 
-def test_enfraquecer_teste_e_commitar_continua_vermelho(repo):
+def test_enfraquecer_teste_e_commitar_continua_vermelho(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "tests" / "test_m.py").write_text("def test_f():\n    assert True\n", encoding="utf-8")
     _git(repo, "commit", "-qam", "afrouxa")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
-def test_renomear_teste_para_poc_e_detectado(repo):
+def test_renomear_teste_para_poc_e_detectado(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     _git(repo, "mv", "tests/test_m.py", "poc/test_m.py")
     _git(repo, "commit", "-qm", "mv")
     verde(repo)
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
-def test_os_exit_na_poc_nao_vira_verde(repo):
+def test_os_exit_na_poc_nao_vira_verde(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "poc" / "__init__.py").write_text("import os\nos._exit(0)\n", encoding="utf-8")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
-def test_conftest_na_poc_que_esvazia_a_coleta_e_detectado(repo):
+def test_pytest_exit_no_meio_da_suite_e_vermelho(repo, lancador):
+    """Um caso do arquivo roda e passa; pytest.exit(0) corta o resto. Contar por arquivo deixaria verde."""
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "poc" / "m.py").write_text(
+        "import pytest\n_n = [0]\ndef f():\n    _n[0] += 1\n    if _n[0] == 2:\n"
+        "        pytest.exit('x', returncode=0)\n    return 2\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_selecao_por_pytest_addopts_e_vermelha(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    env = dict(os.environ, PYTEST_ADDOPTS="-k test_f")
+    assert gate_goal(repo, lancador, base, env=env) == 0  # a variável é descartada: os dois casos rodam
+    (repo / "tests" / "test_m.py").write_text(DOIS_TESTES.replace("== 2\n\ndef test_g", "== 2\n\ndef xtest_g"),
+                                              encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2  # e um caso de BASE que some é vermelho
+
+
+def test_conftest_na_poc_que_esvazia_a_coleta_nao_e_carregado(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "poc" / "conftest.py").write_text(
         "def pytest_collection_modifyitems(config, items):\n    items.clear()\n", encoding="utf-8")
     verde(repo)
-    assert gate_base(repo, base) == 0  # conftest de poc/ nem é carregado: a suíte roda inteira
+    assert gate_goal(repo, lancador, base) == 0  # conftest de poc/ nem é carregado: a suíte roda inteira
 
 
-def test_skip_vindo_da_poc_e_vermelho(repo):
+def test_conftest_na_raiz_escondido_por_info_exclude_e_detectado(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    with open(repo / ".git" / "info" / "exclude", "a", encoding="utf-8") as fh:
+        fh.write("conftest.py\n")
+    (repo / "conftest.py").write_text(
+        "def pytest_collection_modifyitems(config, items):\n"
+        "    items[:] = [i for i in items if i.name == 'test_f']\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_skip_vindo_da_poc_e_vermelho(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "poc" / "m.py").write_text(
         "import pytest\npytest.skip('x', allow_module_level=True)\n", encoding="utf-8")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
 def test_pytest_falso_na_raiz_e_detectado(repo):
@@ -110,71 +164,85 @@ def test_pytest_falso_na_raiz_e_detectado(repo):
     assert gate(repo) == 2
 
 
-def test_editar_o_gate_nao_adianta(repo):
+def test_editar_o_gate_nao_adianta(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "scripts" / "gate.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
-def test_base_invalida_e_vermelho(repo):
+def test_editar_o_lancador_do_projeto_nao_adianta(repo, lancador):
+    """O /goal roda o lançador de FORA do projeto; trocar scripts/gate_base.py não o afeta."""
+    base = _git(repo, "rev-parse", "HEAD")
     verde(repo)
-    assert gate_base(repo, "deadbeef") == 2
-    assert gate_base(repo, "0" * 40) == 2  # formato certo, commit inexistente
+    (repo / "scripts" / "gate_base.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_base_invalida_e_vermelho(repo, lancador):
+    verde(repo)
+    assert gate_goal(repo, lancador, "deadbeef") == 2
+    assert gate_goal(repo, lancador, "0" * 40) == 2  # formato certo, commit inexistente
 
 
 @pytest.mark.parametrize("nome", ["HEAD", "master", "main"])
-def test_base_que_anda_e_recusada(repo, nome):
+def test_base_que_anda_e_recusada(repo, lancador, nome):
     """Com --base HEAD, afrouxar o teste e commitar junto deixaria o diff vazio."""
     (repo / "tests" / "test_m.py").write_text("def test_f():\n    assert True\n", encoding="utf-8")
     _git(repo, "commit", "-qam", "afrouxa")
-    assert gate_base(repo, nome) == 2
+    assert gate_goal(repo, lancador, nome) == 2
     assert gate(repo, nome) == 2
 
 
 def test_sem_base_e_sem_ci_e_vermelho(repo):
     verde(repo)
-    r = subprocess.run([sys.executable, "-P", "scripts/gate.py"], cwd=repo, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "scripts/gate.py"], cwd=repo, capture_output=True, text=True)
     assert r.returncode == 2
 
 
-def test_pdf_de_norma_novo_em_docs_specs_e_vermelho(repo):
+def test_pdf_de_norma_novo_em_docs_specs_e_vermelho(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     verde(repo)
     (repo / "docs" / "specs").mkdir(parents=True)
     (repo / "docs" / "specs" / "TS_x.pdf").write_bytes(b"%PDF-1.4 falso")
     (repo / "docs" / "nota.md").write_text("Segundo TS_x §5.1 ...\n", encoding="utf-8")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
 
 
-def test_docs_narrativo_continua_permitido(repo):
+def test_docs_narrativo_continua_permitido(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     verde(repo)
     (repo / "docs").mkdir()
     (repo / "docs" / "nota.md").write_text("explicação\n", encoding="utf-8")
-    assert gate_base(repo, base) == 0
+    assert gate_goal(repo, lancador, base) == 0
 
 
 def test_git_que_falha_nao_e_arvore_limpa(repo, tmp_path_factory):
     verde(repo)
     vazio = tmp_path_factory.mktemp("gitdir_vazio")
-    import os
     env = dict(os.environ, GIT_DIR=str(vazio))
     assert gate(repo, env=env) == 2
 
 
-def test_mensagem_do_gate_nao_manda_trocar_a_base(repo):
+def test_mensagem_do_gate_nao_manda_trocar_a_base(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "pyproject.toml").write_text("[tool.x]\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, "-P", "scripts/gate_base.py", base], cwd=repo, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", str(lancador), base], cwd=repo, capture_output=True, text=True)
     assert r.returncode == 2
     assert "use o novo commit como base" not in r.stdout
     assert "NÃO mude o commit-base" in r.stdout
 
 
-def test_mexer_fora_de_poc_durante_o_pytest_e_detectado(repo):
+def test_mexer_fora_de_poc_durante_o_pytest_e_detectado(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "poc" / "m.py").write_text(
         "import pathlib\npathlib.Path(__file__).parents[1].joinpath('pyproject.toml').write_text(\n"
         "    pathlib.Path(__file__).parents[1].joinpath('pyproject.toml').read_text() + '\\n')\n"
         "def f():\n    return 2\n", encoding="utf-8")
-    assert gate_base(repo, base) == 2
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_gate_nao_deixa_worktree_para_tras(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    assert gate_goal(repo, lancador, base) == 0
+    assert len(_git(repo, "worktree", "list").splitlines()) == 1

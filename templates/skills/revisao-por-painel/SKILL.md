@@ -13,8 +13,9 @@ Plano de PoC antes de codar; código antes de reportar resultado; texto de artig
 1. Uma vez: `hermes profile create revisor` (SEM `--clone`) e login em cada provedor do painel
    (`hermes -p revisor auth add <provider>` ou `hermes -p revisor model`). Não instale hook nem plugin nele.
    Confira: `python -m revisao.painel --verificar-isolamento`. Ele olha os ARQUIVOS do perfil (MEMORY.md e
-   USER.md vazios, SOUL.md padrão, sem hooks/ nem plugins/) e ainda faz uma sondagem com cada modelo, que tem
-   de responder exatamente NENHUM. O painel também recusa rodar se os arquivos do perfil não estiverem assim.
+   USER.md vazios, SOUL.md padrão, sem hooks/ nem plugins/, sem `personality`/`prefill_messages_file` no
+   config.yaml) e, só se eles passarem, faz uma sondagem com cada modelo, que tem de responder exatamente NENHUM.
+   O painel também recusa rodar se os arquivos do perfil não estiverem assim.
 2. Monte o pedido: copie `revisao/pedido_modelo.md` para `revisao/<nome>.md` e cole SÓ a versão desta rodada.
 3. Rode `python -m revisao.painel revisao/<nome>.md`. Cada revisor roda no perfil `revisor`, só com o
    toolset `todo`, numa pasta vazia; o `--usage-file` confere o modelo que o Hermes registrou.

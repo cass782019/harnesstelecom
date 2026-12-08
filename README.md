@@ -35,11 +35,13 @@ git clone https://github.com/cass782019/harnesstelecom.git
 cd harnesstelecom
 uv sync                                          # ambiente com dependências travadas (uv.lock)
 uv run --frozen pytest                           # a suíte inteira, incluindo os ataques ao gate
-python scripts/instalar_harness.py               # copia AGENTS.md e skills para onde o Hermes lê (pede confirmação)
+python scripts/instalar_harness.py               # AGENTS.md e skills no projeto + lançador do gate FORA dele (pede confirmação)
 hermes skills trust .                            # você libera as skills do projeto
 ```
 
 `instalar_harness.py` nunca sobrescreve um arquivo seu diferente do modelo (só com `--forcar`); `--check` só confere.
+Ele copia o lançador do gate para `~/.harnesstelecom/gate_base-<sha256>.py`, fora do alcance das edições do agente
+no projeto, e imprime o comando exato para o `/goal`.
 O `trust` vale para a pasta, não para o conteúdo: depois de um `git pull` que mude skills, leia o diff delas.
 
 ## A PoC de exemplo
@@ -58,13 +60,17 @@ O nome do KPI e a granularidade são ilustrativos; a referência 3GPP **não foi
 ### Ajuste e validação nunca se misturam
 
 ```bash
-uv run --frozen python -B -m experimentos.ajustar --check   # grade SÓ nas sementes de ajuste (1, 2, 3, 7) para os DOIS detectores
-uv run --frozen python -B -m experimentos.rodar_validacao   # 30 sementes de validação (101–130); recusa código sujo ou sem -B
+uv run --frozen python -m experimentos.ajustar --check   # grade SÓ nas sementes de ajuste (1, 2, 3, 7) para os DOIS detectores
+uv run --frozen python -m experimentos.rodar_validacao   # 30 sementes de validação (101–130); recusa código sujo
 ```
 
+Os dois rodam o cálculo num processo novo, com cache de bytecode vazio: um `.pyc` velho não entra no número.
 Os dois detectores passam pelo mesmo ajuste, com o mesmo critério (F1, depois menos falsos positivos em séries
 sem pico). No detector por janela há empate entre (21; 5,0) e (25; 5,0), desfeito pela janela menor. Com 4
-sementes (8 picos) o ajuste é grosseiro: é um exemplo, não um estudo.
+sementes (8 picos) o ajuste é grosseiro: é um exemplo, não um estudo. **Declarado:** a grade do baseline foi
+estendida para baixo depois de ver revocação 0 com limiar 3,5 na validação; a escolha (1,5) continua feita só nas
+sementes de ajuste e fica no interior da grade, mas o desenho da grade viu a validação. "Não espiar a validação"
+durante uma tarefa é convenção (regra no `AGENTS.md`), não trava: o gerador de dados fica em `poc/`.
 
 Resultado de referência (`results/referencia/metricas.json`; a CI e a suíte conferem que rerodar dá o mesmo):
 
@@ -73,8 +79,9 @@ Resultado de referência (`results/referencia/metricas.json`; a CI e a suíte co
 | janela | janela 21, limiar 5,0 | 1,0000 (0,9324–1,0000) | 0,8833 (0,7782–0,9423) | 0,9381 | 53 / 0 / 7 | 1 |
 | global | limiar 1,5 | 0,4098 (0,3266–0,4986) | 0,8333 (0,7197–0,9069) | 0,5495 | 50 / 72 / 10 | 77 |
 
-IC de Wilson por pico (os picos de uma mesma série não são independentes; o IC é aproximado). Acerto só no índice
-exato. As séries "sem pico" usam a mesma semente, e portanto o mesmo ruído, da série com pico.
+IC de Wilson por pico (os picos de uma mesma série não são independentes; o IC é aproximado — para comparar os
+detectores com rigor, use bootstrap por série). Acerto só no índice exato. As séries "sem pico" usam a mesma
+semente, e portanto o mesmo ruído, da série com pico.
 Os números valem para **estes dados sintéticos** e não transferem para traço de operadora.
 
 ## Fluxo de trabalho com o agente
@@ -82,25 +89,30 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
 1. **Planejar**: no Hermes, `/plan <objetivo>`; o plano passa pelo painel antes de qualquer código.
 2. **Teste antes (RED)**: o teste é pedido por você, falha pelo motivo certo, e **você** faz commit só dele.
    Anote o hash **completo**: `git rev-parse HEAD` → `<BASE>`.
-3. **Implementar com gate** (skill `tdd-com-gate`), com o hash literal:
+3. **Implementar com gate** (skill `tdd-com-gate`), com o comando que o instalador imprimiu e o hash literal:
    ```
    /goal <critério verificável>
    /goal pause
-   /goal gate add uv run --frozen python -P scripts/gate_base.py <BASE>
+   /goal gate add uv run --no-sync python -I "<lançador impresso pelo instalador>" <BASE>
    /goal resume
    ```
-   `gate_base.py` extrai `scripts/gate.py` de `<BASE>` (editar o arquivo não adianta; se a extração falhar, fica
-   vermelho) e o gate fica vermelho se, desde `<BASE>`:
+   O lançador (fora do projeto) extrai `scripts/gate.py` de `<BASE>` e o executa — editar `scripts/gate.py` ou
+   `scripts/gate_base.py` no projeto não muda o que roda; se a extração falhar, fica vermelho. `--no-sync`: o uv
+   não reinstala dependências de um `uv.lock` que o agente tenha mudado. O gate fica vermelho se, desde `<BASE>`:
    - qualquer coisa **fora de `poc/` e `docs/`**, ou dentro de `docs/specs/`, mudou, sumiu ou foi renomeada,
-     mesmo commitada — testes, gate, `pyproject.toml`, `uv.lock`, `experimentos/`, `results/referencia/`;
-   - surgiu arquivo novo nesses lugares (um `pytest.py` falso, um `conftest.py`, um PDF de norma);
-   - a suíte de `<BASE>` não rodou inteira ou falhou (lido no relatório JUnit: `os._exit(0)`, skip e coleta
-     esvaziada ficam vermelhos);
+     mesmo commitada — testes, scripts, `pyproject.toml`, `uv.lock`, `experimentos/`, `results/referencia/`;
+   - surgiu arquivo novo nesses lugares (um `pytest.py` falso, um `conftest.py`, um PDF de norma). Só o
+     `.gitignore` versionado conta: `.git/info/exclude` não esconde arquivo novo;
+   - algum **caso** de teste de `<BASE>` (inventariado num worktree de `<BASE>`) não rodou, falhou ou foi pulado:
+     `os._exit(0)`, `pytest.exit` no meio, `-k` via `PYTEST_ADDOPTS` e conftest fora de `tests/` ficam vermelhos
+     ou são ignorados;
    - algo protegido mudou durante o pytest, ou o próprio git falhou;
    - `<BASE>` não é um hash completo (`HEAD` e nome de branch são recusados: andam junto com o agente).
 
    Os ataques estão em `tests/test_gate.py`. O `/goal` pausa sozinho quando o gate continua vermelho.
    **Remover o gate ou mudar a base é decisão sua**, depois de ler `git diff <base antiga>`.
+   Limites declarados: uma mudança feita e desfeita dentro do pytest não é vista; um agente com shell ainda pode
+   mexer no `.git`, na `.venv` ou no próprio lançador em `~/.harnesstelecom/`.
 4. **Validar** (skill `validar-resultado-poc`).
 5. **Revisar** (skill `revisao-por-painel`):
    ```bash
@@ -109,8 +121,9 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    python -m revisao.painel --verificar-isolamento   # arquivos do perfil + sondagem de cada modelo
    python -m revisao.painel revisao/<pedido>.md      # --dry-run mostra os comandos
    ```
-   O painel recusa rodar se o perfil tiver memória (`MEMORY.md`/`USER.md`), `SOUL.md` diferente do padrão, ou
-   algo em `hooks/` ou `plugins/`. Cada revisor roda só com o toolset `todo` (sem shell, arquivos ou navegador),
+   O painel recusa rodar — e a sondagem nem chama os modelos — se o perfil tiver memória (`MEMORY.md`/`USER.md`),
+   `SOUL.md` diferente do padrão, algo em `hooks/` ou `plugins/`, ou `personality`/`prefill_messages_file` no
+   `config.yaml`. Cada revisor roda só com o toolset `todo` (sem shell, arquivos ou navegador),
    numa pasta vazia, e o `--usage-file` de cada chamada é conferido: modelo diferente do pedido = `INVALIDA`
    (o campo é o que o Hermes registrou: pega fallback, não troca feita dentro do provedor).
    O consolidado traz a mediana das notas válidas.
@@ -136,7 +149,7 @@ tests/                       a suíte, incluindo ataques ao gate
 experimentos/                ajuste (sementes 1, 2, 3, 7) e validação (101–130); metricas.py é a única implementação
 results/referencia/          resultado publicado, conferido pela suíte e pela CI
 revisao/                     painel de IAs: painel.py, painel.json, pedido_modelo.md
-scripts/                     gate.py, gate_base.py, instalar_harness.py
+scripts/                     gate.py, gate_base.py (lançador; o /goal usa a cópia de fora do projeto), instalar_harness.py
 templates/                   AGENTS.md.modelo e as skills
 docs/specs/                  PDFs de norma (só você acrescenta)
 ```

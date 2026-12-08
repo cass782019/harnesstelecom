@@ -1,10 +1,12 @@
 """Reprodutibilidade: rerodar a validação tem de dar exatamente o número publicado em results/referencia/."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from experimentos import ajustar
+from experimentos._isolado import no_filho_isolado
 from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA
 from experimentos.metricas import f1, wilson
 from experimentos.rodar_validacao import calcular
@@ -18,11 +20,12 @@ def test_numero_publicado_e_reproduzivel():
     assert json.loads(json.dumps(calcular())) == ref
 
 
-def test_referencia_gerada_com_codigo_commitado_e_sem_pyc():
+def test_referencia_gerada_com_codigo_commitado_e_processo_isolado():
     prov = json.loads((REF / "proveniencia.json").read_text(encoding="utf-8"))
     assert len(prov["commit"]) in (40, 64), "commit completo (SHA-1 ou SHA-256)"
-    assert prov["flags_python"]["-B"] is True
+    assert prov["processo"]["isolado"] is True
     assert prov["sha256_fontes"], "hash dos fontes que entraram no número"
+    assert prov["sistema"] and prov["python"]
 
 
 def test_ajuste_escolhe_os_parametros_publicados_dos_dois_detectores():
@@ -31,18 +34,49 @@ def test_ajuste_escolhe_os_parametros_publicados_dos_dois_detectores():
     assert res["global"]["escolha"] == PARAMS_GLOBAL
 
 
-def test_validacao_recusa_rodar_sem_B():
-    r = subprocess.run([sys.executable, "-m", "experimentos.rodar_validacao", "--saida", "results/_nao_grava"],
-                       cwd=RAIZ, capture_output=True, text=True, env={"PYTHONDONTWRITEBYTECODE": "", **_env()})
-    assert r.returncode == 1 and "-B" in r.stdout
-    assert not (RAIZ / "results" / "_nao_grava").exists()
+def test_este_processo_nao_e_o_filho_isolado():
+    assert not no_filho_isolado()
 
 
-def _env():
-    import os
-    e = dict(os.environ)
-    e.pop("PYTHONDONTWRITEBYTECODE", None)
-    return e
+def test_validacao_roda_o_fonte_mesmo_com_pyc_velho(tmp_path):
+    """Um .pyc velho no __pycache__ do repositório não entra: o filho usa um cache vazio próprio."""
+    import poc.detector as det
+    alvo = Path(det.__file__)
+    import importlib.util
+    pyc = Path(importlib.util.cache_from_source(str(alvo)))
+    pyc.parent.mkdir(parents=True, exist_ok=True)
+    original = pyc.read_bytes() if pyc.exists() else None
+    try:
+        # um .pyc "envenenado": compila outro fonte e o grava no caminho do cache do detector
+        import py_compile
+        falso = tmp_path / "detector.py"
+        falso.write_text("def detectar_global(*a, **k):\n    return []\n"
+                         "def detectar_janela(*a, **k):\n    return []\n", encoding="utf-8")
+        py_compile.compile(str(falso), cfile=str(pyc), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        saida = tmp_path / "res"
+        r = subprocess.run([sys.executable, "-m", "experimentos.rodar_validacao", "--saida", str(saida)],
+                           cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"})
+        if r.returncode == 1 and "Recusado" in r.stdout and "commit" in r.stdout:
+            # Árvore com mudança em poc/ (ex.: dentro de um /goal): a validação recusa por desenho. A fiação
+            # está coberta por test_validacao_passa_pelo_processo_isolado; o caminho completo roda na CI.
+            return
+        assert r.returncode == 0, r.stdout + r.stderr
+        obtido = json.loads((saida / "metricas.json").read_text(encoding="utf-8"))
+        assert obtido == json.loads((REF / "metricas.json").read_text(encoding="utf-8"))
+    finally:
+        if original is None:
+            pyc.unlink(missing_ok=True)
+        else:
+            pyc.write_bytes(original)
+
+
+def test_validacao_passa_pelo_processo_isolado(monkeypatch):
+    from experimentos import rodar_validacao
+    chamadas = []
+    monkeypatch.setattr(rodar_validacao, "rodar_isolado", lambda mod, args: chamadas.append((mod, args)) or 7)
+    assert rodar_validacao.main(["--saida", "x"]) == 7
+    assert chamadas == [("experimentos.rodar_validacao", ["--saida", "x"])]
 
 
 def test_metricas_uma_implementacao():

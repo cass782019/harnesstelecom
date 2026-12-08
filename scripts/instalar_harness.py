@@ -8,17 +8,33 @@ Uso (na raiz do projeto, RODADO POR VOCÊ):
 Copia:
     templates/AGENTS.md.modelo        -> AGENTS.md
     templates/skills/<nome>/SKILL.md  -> .hermes/skills/<nome>/SKILL.md
-Nunca sobrescreve arquivo diferente sem --forcar. Depois, libere as skills: `hermes skills trust .`
+    scripts/gate_base.py              -> ~/.harnesstelecom/gate_base-<sha256>.py   (FORA do projeto: o agente não
+                                         o edita; o nome muda se o conteúdo mudar)
+e imprime o comando exato do /goal. Nunca sobrescreve arquivo diferente sem --forcar.
+Depois, libere as skills: `hermes skills trust .`
 """
 from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import shutil
 import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
+PASTA_LANCADOR = Path.home() / ".harnesstelecom"
+
+
+def lancador(raiz: Path = RAIZ, pasta: Path = PASTA_LANCADOR) -> tuple[Path, Path]:
+    """(origem, destino) do lançador do gate; o destino leva o sha256 do conteúdo no nome."""
+    origem = raiz / "scripts" / "gate_base.py"
+    sha = hashlib.sha256(origem.read_bytes()).hexdigest()[:16]
+    return origem, pasta / f"gate_base-{sha}.py"
+
+
+def comando_goal(destino: Path) -> str:
+    return f'/goal gate add uv run --no-sync python -I "{destino.as_posix()}" <BASE>'
 
 
 def plano(raiz: Path = RAIZ) -> list[tuple[Path, Path]]:
@@ -34,7 +50,7 @@ def estado(origem: Path, destino: Path) -> str:
     return "igual" if filecmp.cmp(origem, destino, shallow=False) else "diferente"
 
 
-def main(argv: list[str] | None = None, raiz: Path | None = None) -> int:
+def main(argv: list[str] | None = None, raiz: Path | None = None, pasta_lancador: Path | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--sim", action="store_true", help="não pede confirmação")
     ap.add_argument("--forcar", action="store_true", help="sobrescreve arquivos diferentes")
@@ -42,16 +58,21 @@ def main(argv: list[str] | None = None, raiz: Path | None = None) -> int:
     args = ap.parse_args(argv)
     raiz = raiz or RAIZ
     pares = plano(raiz)
+    if (raiz / "scripts" / "gate_base.py").exists():
+        pares.append(lancador(raiz, pasta_lancador or PASTA_LANCADOR))
     estados = [(o, d, estado(o, d)) for o, d in pares]
+
+    def nome(p: Path) -> str:
+        return str(p.relative_to(raiz)) if p.is_relative_to(raiz) else str(p)
     for o, d, e in estados:
-        print(f"  [{e:9}] {d.relative_to(raiz)}  <-  {o.relative_to(raiz)}")
+        print(f"  [{e:9}] {nome(d)}  <-  {nome(o)}")
     if args.check:
         return 0 if all(e == "igual" for _, _, e in estados) else 1
     bloqueados = [d for _, d, e in estados if e == "diferente" and not args.forcar]
     if bloqueados:
         print("\nArquivos diferentes dos modelos (não sobrescrevo sem --forcar):")
         for d in bloqueados:
-            print("  ", d.relative_to(raiz))
+            print("  ", nome(d))
         return 2
     if not args.sim and input("\nCopiar? [s/N] ").strip().lower() != "s":
         print("Nada foi feito.")
@@ -61,6 +82,10 @@ def main(argv: list[str] | None = None, raiz: Path | None = None) -> int:
             d.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(o, d)
     print("\nPronto. Agora libere as skills do projeto:  hermes skills trust .")
+    if any(d.name.startswith("gate_base-") for _, d in pares):
+        lanc = [d for _, d in pares if d.name.startswith("gate_base-")][0]
+        print("Comando do gate no /goal (troque <BASE> pelo hash completo do commit RED):")
+        print("  " + comando_goal(lanc))
     return 0
 
 

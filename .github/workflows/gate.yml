@@ -23,12 +23,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           python-version: ${{ matrix.python }}
-      - name: Gate (suíte inteira verde, nada protegido mudou durante a execução)
-        run: uv run --frozen python -P scripts/gate.py --ci
+      - name: Gate (cada caso de teste verde, nada protegido mudou durante a execução)
+        run: uv run --frozen python -I scripts/gate.py --ci
       - name: Ajuste continua escolhendo os parâmetros publicados (dois detectores)
-        run: uv run --frozen python -B -m experimentos.ajustar --check
+        run: uv run --frozen python -m experimentos.ajustar --check
       - name: Validação rerodada é igual à referência publicada
         shell: bash
         run: |
-          uv run --frozen python -B -m experimentos.rodar_validacao --saida results/ci
+          uv run --frozen python -m experimentos.rodar_validacao --saida results/ci
           python -c "import json,sys; a=json.load(open('results/ci/metricas.json')); b=json.load(open('results/referencia/metricas.json')); sys.exit(0 if a==b else 'metricas.json da CI difere da referencia')"
