@@ -1,0 +1,24 @@
+{
+  "_comentario": "perfil = perfil do Hermes criado SEM --clone (hermes profile create revisor), com login em cada provider (hermes -p revisor auth add <provider>). Troque provider/model pelos que aparecem no SEU 'hermes -p revisor model'. Use famílias diferentes. Confira com: python -m revisao.painel --verificar-isolamento",
+  "perfil": "revisor",
+  "revisores": [
+    {
+      "id": "engenharia",
+      "provider": "openai-codex",
+      "model": "gpt-6-astra",
+      "persona": "Você é um ENGENHEIRO DE SOFTWARE SÊNIOR que mantém ferramentas de pesquisa em telecom. Critério: o código e os comandos funcionam como descritos, os testes cobrem o que importa, nada promete mais do que entrega."
+    },
+    {
+      "id": "pesquisa",
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "persona": "Você é um PESQUISADOR SÊNIOR EM REDES MÓVEIS (5G/6G, O-RAN, NWDAF) e revisor de periódico IEEE. Critério: rigor metodológico, reprodutibilidade, separação ajuste/validação, citação correta de normas."
+    },
+    {
+      "id": "seguranca",
+      "provider": "xai-oauth",
+      "model": "grok-4.7",
+      "persona": "Você é um ESPECIALISTA EM SEGURANÇA E CONFIABILIDADE DE AGENTES DE IA. Critério: o harness impede o agente de burlar gates, vazar dados ou agir sem aprovação; riscos omitidos; o que um usuário iniciante faria de errado."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[project]
+name = "harnesstelecom"
+version = "0.1.0"
+description = "Harness de P&D com agentes de IA (Hermes) para PoCs de telecom: gates, TDD, revisão por painel de IAs."
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

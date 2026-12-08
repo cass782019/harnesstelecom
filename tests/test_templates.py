@@ -1,0 +1,52 @@
+import importlib.util
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("instalar", RAIZ / "scripts" / "instalar_harness.py")
+instalar = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(instalar)
+
+SECOES = ("## When to Use", "## Procedure", "## Pitfalls", "## Verification")
+
+
+def test_modelos_de_skill_bem_formados():
+    skills = sorted((RAIZ / "templates" / "skills").glob("*/SKILL.md"))
+    assert len(skills) >= 4
+    for s in skills:
+        txt = s.read_text(encoding="utf-8")
+        assert txt.startswith("---\n"), s
+        fm = txt.split("---")[1]
+        assert f"name: {s.parent.name}" in fm, s
+        desc = [ln for ln in fm.splitlines() if ln.startswith("description:")][0]
+        assert desc.split(":", 1)[1].strip().startswith("Use "), s
+        for sec in SECOES:
+            assert sec in txt, (s, sec)
+
+
+def test_plano_do_instalador_cobre_agents_e_todas_as_skills():
+    destinos = [d.relative_to(RAIZ).as_posix() for _, d in instalar.plano()]
+    assert "AGENTS.md" in destinos
+    for s in (RAIZ / "templates" / "skills").glob("*/SKILL.md"):
+        assert f".hermes/skills/{s.parent.name}/SKILL.md" in destinos
+
+
+def test_instalador_nao_sobrescreve_diferente(tmp_path):
+    (tmp_path / "templates" / "skills" / "a").mkdir(parents=True)
+    (tmp_path / "templates" / "AGENTS.md.modelo").write_text("modelo", encoding="utf-8")
+    (tmp_path / "templates" / "skills" / "a" / "SKILL.md").write_text("skill", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("meu texto", encoding="utf-8")
+    pares = instalar.plano(tmp_path)
+    estados = {d.name: instalar.estado(o, d) for o, d in pares}
+    assert estados == {"AGENTS.md": "diferente", "SKILL.md": "falta"}
+    assert instalar.main(["--sim"], raiz=tmp_path) == 2
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == "meu texto"
+    assert not (tmp_path / ".hermes").exists()
+
+
+def test_instalador_copia_e_check_fica_verde(tmp_path):
+    (tmp_path / "templates" / "skills" / "a").mkdir(parents=True)
+    (tmp_path / "templates" / "AGENTS.md.modelo").write_text("modelo", encoding="utf-8")
+    (tmp_path / "templates" / "skills" / "a" / "SKILL.md").write_text("skill", encoding="utf-8")
+    assert instalar.main(["--check"], raiz=tmp_path) == 1
+    assert instalar.main(["--sim"], raiz=tmp_path) == 0
+    assert instalar.main(["--check"], raiz=tmp_path) == 0

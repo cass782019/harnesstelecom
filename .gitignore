@@ -1,0 +1,22 @@
+# segredos e credenciais: nunca no git
+.env
+.env.*
+!.env.example
+auth.json
+*.pem
+*.key
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# saídas locais (só results/referencia/ é versionado)
+results/*
+!results/referencia/
+revisao/saidas/
+
+# sistema
+.DS_Store
+Thumbs.db

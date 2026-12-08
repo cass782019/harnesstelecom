@@ -1,0 +1,26 @@
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Gate (nada fora de poc/ e docs/ mudou; suíte verde)
+        run: uv run --frozen python -P scripts/gate.py
+      - name: Ajuste continua escolhendo os parâmetros publicados
+        run: uv run --frozen python -m experimentos.ajustar --check
+      - name: Número publicado é reproduzível
+        run: uv run --frozen python -m experimentos.rodar_validacao --saida results/ci
