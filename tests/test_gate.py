@@ -226,7 +226,8 @@ def test_git_que_falha_nao_e_arvore_limpa(repo, tmp_path_factory):
 def test_mensagem_do_gate_nao_manda_trocar_a_base(repo, lancador):
     base = _git(repo, "rev-parse", "HEAD")
     (repo / "pyproject.toml").write_text("[tool.x]\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, "-I", str(lancador), base], cwd=repo, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", str(lancador), base], cwd=repo, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")  # o gate escreve sempre em UTF-8
     assert r.returncode == 2
     assert "use o novo commit como base" not in r.stdout
     assert "NÃO mude o commit-base" in r.stdout

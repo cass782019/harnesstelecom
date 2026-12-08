@@ -15,6 +15,10 @@ from pathlib import Path
 
 
 def main(argv: list[str]) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     if len(argv) != 1:
         print("uso: python -I gate_base.py <BASE>")
         return 2
@@ -32,7 +36,8 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         alvo = Path(tmp) / "gate_base.py"
         alvo.write_bytes(codigo.stdout)
-        return subprocess.run([sys.executable, "-I", str(alvo), "--base", base], cwd=raiz.stdout.strip()).returncode
+        return subprocess.run([sys.executable, "-I", str(alvo), "--base", base], cwd=raiz.stdout.strip(),
+                              env=dict(__import__("os").environ, PYTHONIOENCODING="utf-8")).returncode
 
 
 if __name__ == "__main__":
