@@ -30,9 +30,10 @@ def test_global_acha_picos_sem_ciclo_diurno():
 
 
 def test_limitacao_conhecida_global_perde_pico_com_ciclo_diurno():
-    # A carga diurna infla o MAD global e o pico some: é o motivo de existir a versão por janela.
+    # Com o limiar usual de z robusto, a carga diurna infla o MAD global e o pico some:
+    # é o motivo de existir a versão por janela (o ajuste baixa o limiar do global para 1,5).
     s = gerar_serie(1)
-    assert not set(detectar_global(s.valores)) & set(s.picos)
+    assert not set(detectar_global(s.valores, limiar=3.5)) & set(s.picos)
 
 
 def test_janela_sem_falso_positivo_nas_sementes_de_ajuste():

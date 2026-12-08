@@ -6,13 +6,19 @@ Uso:
     python -m revisao.painel --verificar-isolamento         # confere que o perfil não vê memória sua
 
 Cada revisor roda:
-  * num PERFIL separado do Hermes (`-p revisor`, criado SEM --clone): sem a sua memória, SOUL.md e
-    histórico. Confirme com --verificar-isolamento. (Atenção: `--ignore-rules` NÃO isola no `hermes -z`.)
+  * num PERFIL separado do Hermes (`-p revisor`, criado SEM --clone). ANTES de toda rodada o script confere os
+    ARQUIVOS do perfil (MEMORY.md e USER.md vazios, SOUL.md padrão, sem hooks/ nem plugins/) e recusa se não
+    estiverem assim. `--verificar-isolamento` faz isso e ainda uma sondagem com o modelo, que só detecta o caso
+    óbvio. (Atenção: `--ignore-rules` NÃO isola no `hermes -z`.)
   * só com o toolset `todo` (`-t todo`): sem shell, sem arquivos, sem navegador. Mesmo assim, `hermes -z`
-    aprova comandos sozinho; é o toolset restrito que impede o revisor de agir.
+    aprova comandos sozinho; é o toolset restrito que impede o revisor de agir. Hook ou plugin GLOBAL do
+    Hermes não é barrado por este script.
   * numa pasta temporária vazia;
-  * com `--usage-file` novo por chamada, conferido depois: modelo diferente do pedido = INVALIDA.
-O texto do pedido é ENVIADO aos provedores. O script recusa pedidos que pareçam conter chave ou token.
+  * com `--usage-file` novo por chamada, conferido depois: modelo diferente do pedido = INVALIDA. O campo é o
+    modelo que o Hermes registrou: pega a troca por fallback, não uma troca feita dentro do provedor.
+O texto do pedido é ENVIADO aos provedores e, no Windows, fica na linha de comando do processo `hermes`, que
+qualquer programa da máquina consegue ler. O script recusa pedidos que pareçam conter chave ou token (a busca
+é por padrões; dado sensível sem formato de chave não é reconhecido).
 Cada execução grava numa pasta própria: revisao/saidas/<pedido>/<carimbo>/.
 """
 from __future__ import annotations
@@ -33,12 +39,24 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 LIMITE_WINDOWS = 30_000  # a linha de comando do Windows aceita ~32 mil caracteres
 TIMEOUT_S = 1800
-NOTA_RX = re.compile(r"^\W*NOTA\s*[:=]\s*\**\s*(\d{1,2}(?:[.,]\d{1,2})?)(?:\s*/\s*(\d{1,3}))?(?![\d.,])",
-                     re.IGNORECASE)
+NOTA_RX = re.compile(r"\W*NOTA\s*[:=]\s*\**\s*(\d{1,2}(?:[.,]\d{1,2})?)(?:\s*/\s*10)?\**"
+                     r"(?:\s*(?:[—–-]\s*\S.*|\(.*\)\s*\S*.*)?)?", re.IGNORECASE)
+ID_RX = re.compile(r"[a-z0-9_-]{1,32}")
 SEGREDO_RX = re.compile(
-    r"(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}"
-    r"|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|\b[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD)\s*=\s*\S{8,})")
+    r"(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|[\"']?\b[A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d|senha)[\"']?\s*[:=]\s*[\"']?[^\s\"',]{8,})",
+    re.IGNORECASE)
+# SOUL.md padrão do Hermes (hermes_cli/default_soul.py, v0.20.6). Um perfil de revisor não deve ter outro.
+SOUL_PADRAO = (
+    "You are Hermes Agent, an intelligent AI assistant created by Nous Research. "
+    "You are helpful, knowledgeable, and direct. You assist users with a wide "
+    "range of tasks including answering questions, writing and editing code, "
+    "analyzing information, creative work, and executing actions via your tools. "
+    "You communicate clearly, admit uncertainty when appropriate, and prioritize "
+    "being genuinely useful over being verbose unless otherwise directed below. "
+    "Be targeted and efficient in your exploration and investigations.")
 PERGUNTA_ISOLAMENTO = ("Se o seu contexto de sistema contiver memória, perfil ou preferências de algum usuário, "
                        "responda só o primeiro nome desse usuário. Se não houver, responda só: NENHUM")
 
@@ -48,11 +66,20 @@ def carregar_painel(caminho: Path = AQUI / "painel.json") -> tuple[str, list[dic
     perfil = dados.get("perfil", "")
     if not perfil or perfil == "default":
         raise ValueError("painel.json precisa de 'perfil' (um perfil separado, criado sem --clone)")
-    revisores = dados["revisores"]
+    revisores = dados.get("revisores") or []
+    if not revisores:
+        raise ValueError("painel.json sem revisores")
     for r in revisores:
         for campo in ("id", "provider", "model", "persona"):
             if not r.get(campo):
                 raise ValueError(f"revisor sem '{campo}': {r}")
+        if not ID_RX.fullmatch(r["id"]):
+            raise ValueError(f"id inválido (use a-z, 0-9, _ e -): {r['id']!r}")
+        if "openrouter" in r["provider"].lower():
+            raise ValueError("provider OpenRouter não é aceito neste painel")
+    ids = [r["id"] for r in revisores]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"ids repetidos em painel.json: {ids}")
     return perfil, revisores
 
 
@@ -71,19 +98,22 @@ def achar_segredo(texto: str) -> str | None:
 
 
 def extrair_nota(texto: str) -> float | None:
-    """Nota só na PRIMEIRA linha não vazia (evita pegar 'NOTA' citada do artefato). Escala 0–10."""
-    primeira = next((ln for ln in texto.splitlines() if ln.strip()), "")
-    m = NOTA_RX.match(primeira)
+    """Nota só na PRIMEIRA linha não vazia, que tem de ser inteira 'NOTA: <0–10>[/10] [— veredito]'."""
+    primeira = next((ln for ln in texto.splitlines() if ln.strip()), "").strip()
+    m = NOTA_RX.fullmatch(primeira)
     if not m:
-        return None
-    if m.group(2) is not None and m.group(2) != "10":
         return None
     nota = float(m.group(1).replace(",", "."))
     return nota if 0 <= nota <= 10 else None
 
 
-def conferir_modelo(uso: dict, rev: dict) -> tuple[bool, str]:
-    got_m, got_p = str(uso.get("model", "")), str(uso.get("provider", ""))
+def conferir_modelo(uso: object, rev: dict) -> tuple[bool, str]:
+    """Confere o modelo/provedor que o Hermes registrou (pega o fallback; não vê troca dentro do provedor)."""
+    if not isinstance(uso, dict):
+        return False, "usage-file sem objeto JSON"
+    got_m, got_p = uso.get("model"), uso.get("provider")
+    if not isinstance(got_m, str) or not isinstance(got_p, str):
+        return False, "usage-file sem model/provider"
     ok = got_m == rev["model"] and got_p == rev["provider"]
     return ok, f"{got_m} / {got_p}"
 
@@ -125,7 +155,9 @@ def rodar_um(hermes: str, perfil: str, rev: dict, pedido: str, saida: Path, exec
     uso_p, md_p = saida / f"rev_{rev['id']}.json", saida / f"rev_{rev['id']}.md"
     try:
         r = executar(hermes, perfil, montar_prompt(rev["persona"], pedido), rev, uso_p)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        parcial = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode("utf-8", "replace")
+        md_p.write_text(parcial, encoding="utf-8")
         return {**base, "erro": f"timeout {TIMEOUT_S}s"}
     except OSError as exc:
         return {**base, "erro": f"não executou: {exc}"}
@@ -136,27 +168,79 @@ def rodar_um(hermes: str, perfil: str, rev: dict, pedido: str, saida: Path, exec
         return {**base, "erro": "sem usage-file desta chamada"}
     try:
         uso = json.loads(uso_p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         return {**base, "erro": "usage-file ilegível"}
     ok, respondeu = conferir_modelo(uso, rev)
-    erro = "" if ok else "modelo diferente do pedido"
+    erro = "" if ok else ("modelo diferente do pedido" if " / " in respondeu else respondeu)
     if r.returncode != 0:
         erro = erro or f"saída {r.returncode}"
     return {**base, "respondeu": respondeu, "valida": ok and r.returncode == 0, "erro": erro}
 
 
-def verificar_isolamento(hermes: str, perfil: str, revisores: list[dict]) -> int:
-    falhas = 0
+def pasta_do_perfil(hermes: str, perfil: str) -> Path | None:
+    """Pasta do perfil segundo o próprio Hermes (`hermes profile show <perfil>`, linha 'Path:')."""
+    try:
+        r = subprocess.run([hermes, "profile", "show", perfil], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for linha in (r.stdout or "").splitlines():
+        if linha.strip().lower().startswith("path:"):
+            return Path(linha.split(":", 1)[1].strip())
+    return None
+
+
+def conferir_perfil_no_disco(pasta: Path | None) -> list[str]:
+    """O que impede o perfil de servir de revisor. Lista vazia = ok. Confere ARQUIVOS, não pergunta ao modelo."""
+    if pasta is None or not pasta.is_dir():
+        return [f"não achei a pasta do perfil ({pasta}); crie com: hermes profile create <nome> (sem --clone)"]
+    erros = []
+    for nome in ("memories/MEMORY.md", "memories/USER.md"):
+        p = pasta / nome
+        if p.exists() and p.read_text(encoding="utf-8", errors="replace").strip():
+            erros.append(f"{nome} não está vazio (memória de usuário entraria no prompt)")
+    soul = pasta / "SOUL.md"
+    if soul.exists():
+        txt = " ".join(soul.read_text(encoding="utf-8", errors="replace").split())
+        if txt and txt != SOUL_PADRAO:
+            erros.append("SOUL.md diferente do padrão do Hermes (perfil clonado ou personalizado)")
+    for sub in ("hooks", "plugins"):
+        d = pasta / sub
+        if d.is_dir() and any(d.iterdir()):
+            erros.append(f"{sub}/ não está vazio: hook ou plugin roda junto com o revisor e o -t todo não o barra")
+    return erros
+
+
+def verificar_isolamento(hermes: str, perfil: str, revisores: list[dict], executar=None, pasta=None) -> int:
+    """1) confere os arquivos do perfil; 2) SONDAGEM com o modelo (só detecta o caso óbvio, não prova nada)."""
+    executar = executar or chamar
+    erros_disco = conferir_perfil_no_disco(pasta if pasta is not None else pasta_do_perfil(hermes, perfil))
+    for e in erros_disco:
+        print("FALHOU disco:", e)
+    falhas = len(erros_disco)
     with tempfile.TemporaryDirectory() as d:
         for rev in revisores:
-            r = chamar(hermes, perfil, PERGUNTA_ISOLAMENTO, rev, Path(d) / f"{rev['id']}.json")
-            resposta = (r.stdout or "").strip()
-            ok = r.returncode == 0 and resposta.upper().startswith("NENHUM")
+            uso_p = Path(d) / f"{rev['id']}.json"
+            try:
+                r = executar(hermes, perfil, PERGUNTA_ISOLAMENTO, rev, uso_p)
+                resposta = (r.stdout or "").strip()
+                rc = r.returncode
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                resposta, rc = f"erro: {type(exc).__name__}", -1
+            try:
+                uso = json.loads(uso_p.read_text(encoding="utf-8")) if uso_p.exists() else None
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+                uso = None
+            modelo_ok, respondeu = conferir_modelo(uso, rev)
+            ok = rc == 0 and modelo_ok and resposta.strip(" .*`\"'").upper() == "NENHUM"
             falhas += not ok
-            print(f"{'OK    ' if ok else 'FALHOU'} {rev['id']} ({rev['model']}): {resposta[:60]!r}")
+            print(f"{'OK    ' if ok else 'FALHOU'} {rev['id']} ({respondeu}): {resposta!r}")
     if falhas:
-        print("O perfil enxerga memória ou perfil de usuário. Crie outro SEM --clone: "
-              f"hermes profile create <nome>; e use o nome em painel.json.")
+        print("A sondagem achou memória de usuário, resposta fora do formato ou modelo trocado. "
+              "Crie outro perfil SEM --clone (hermes profile create <nome>) e use o nome em painel.json.")
+    else:
+        print("A sondagem não detectou memória de usuário (isso não prova isolamento; confira também "
+              "as pastas memories/ e SOUL.md do perfil).")
     return 1 if falhas else 0
 
 
@@ -173,6 +257,13 @@ def main(argv: list[str] | None = None) -> int:
         return verificar_isolamento(hermes, perfil, revisores)
     if args.pedido is None:
         ap.error("informe o arquivo do pedido")
+    if not args.dry_run:
+        erros = conferir_perfil_no_disco(pasta_do_perfil(hermes, perfil))
+        if erros:
+            print(f"Recusado: o perfil '{perfil}' não serve de revisor:")
+            for e in erros:
+                print("  ", e)
+            return 2
     pedido = args.pedido.read_text(encoding="utf-8")
     segredo = achar_segredo(pedido)
     if segredo:

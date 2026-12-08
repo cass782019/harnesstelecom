@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,12 +16,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
-      - name: Gate (nada fora de poc/ e docs/ mudou; suíte verde)
-        run: uv run --frozen python -P scripts/gate.py
-      - name: Ajuste continua escolhendo os parâmetros publicados
-        run: uv run --frozen python -m experimentos.ajustar --check
-      - name: Número publicado é reproduzível
-        run: uv run --frozen python -m experimentos.rodar_validacao --saida results/ci
+      # actions fixadas por SHA (tag v7.0.1 e v10.4.2 no momento da escrita)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Gate (suíte inteira verde, nada protegido mudou durante a execução)
+        run: uv run --frozen python -P scripts/gate.py --ci
+      - name: Ajuste continua escolhendo os parâmetros publicados (dois detectores)
+        run: uv run --frozen python -B -m experimentos.ajustar --check
+      - name: Validação rerodada é igual à referência publicada
+        shell: bash
+        run: |
+          uv run --frozen python -B -m experimentos.rodar_validacao --saida results/ci
+          python -c "import json,sys; a=json.load(open('results/ci/metricas.json')); b=json.load(open('results/referencia/metricas.json')); sys.exit(0 if a==b else 'metricas.json da CI difere da referencia')"

@@ -2,7 +2,7 @@
 name = "harnesstelecom"
 version = "0.1.0"
 description = "Harness de P&D com agentes de IA (Hermes) para PoCs de telecom: gates, TDD, revisão por painel de IAs."
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []
 

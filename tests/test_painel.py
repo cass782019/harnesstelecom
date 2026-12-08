@@ -18,12 +18,18 @@ def test_comando_usa_perfil_separado_e_so_toolset_todo():
 
 @pytest.mark.parametrize("texto,esperado", [
     ("NOTA: 8,5 — APROVAR", 8.5),
+    ("NOTA: 7,5 — APROVAR-COM-AJUSTES", 7.5),
     ("**NOTA: 7/10**", 7.0),
     ("\n\nnota = 9.2\nresto", 9.2),
     ("NOTA: 8.75", 8.75),
     ("Nota: 10", 10.0),
+    ("NOTA: 6 (ajustes) — REPROVAR", 6.0),
     ("NOTA: 100", None),
     ("NOTA: 8/100", None),
+    ("NOTA: 8/1000", None),
+    ("NOTA: 8/abc", None),
+    ("NOTA: 8/10.5", None),
+    ("NOTA: 7,0.", None),
     ("NOTA: 42", None),
     ("sem nota aqui", None),
     ("Parecer: ajustes\n> NOTA: 10 (citada do artefato)", None),
@@ -33,13 +39,18 @@ def test_extrair_nota_so_na_primeira_linha(texto, esperado):
 
 
 @pytest.mark.parametrize("texto", ["chave sk-" + "a" * 30, "OPENAI_API_KEY=abcdefgh12345",
-                                   "-----BEGIN RSA PRIVATE KEY-----", "ghp_" + "b" * 36])
+                                   "-----BEGIN RSA PRIVATE KEY-----", "ghp_" + "b" * 36,
+                                   "api_key=supersecretvalue", 'config = {"api_key": "abcd1234efgh"}',
+                                   "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x",
+                                   "github_pat_" + "c" * 30, "password: hunter2hunter2", "senha=minhasenha123"])
 def test_pedido_com_segredo_e_detectado(texto):
     assert painel.achar_segredo("texto normal\n" + texto)
 
 
-def test_pedido_normal_nao_dispara_alarme():
-    assert painel.achar_segredo("Avalie o detector de PRB. Limiar 5,0; janela 21.") is None
+@pytest.mark.parametrize("texto", ["Avalie o detector de PRB. Limiar 5,0; janela 21.",
+                                   "O token de sessão expira em 1 h.", "Use a senha do seu provedor (não cole aqui)."])
+def test_pedido_normal_nao_dispara_alarme(texto):
+    assert painel.achar_segredo(texto) is None
 
 
 def test_fallback_silencioso_e_invalido():
@@ -47,6 +58,86 @@ def test_fallback_silencioso_e_invalido():
     ok, respondeu = painel.conferir_modelo({"model": "grok-4.6", "provider": "xai-oauth"}, REV)
     assert not ok and "grok-4.6" in respondeu
     assert not painel.conferir_modelo({}, REV)[0]
+
+
+@pytest.mark.parametrize("conteudo", ["null", "[]", "42", '{"model": null, "provider": "anthropic"}'])
+def test_usage_file_com_json_estranho_nao_derruba(tmp_path, conteudo):
+    def executar(hermes, perfil, prompt, rev, uso_p):
+        uso_p.write_text(conteudo, encoding="utf-8")
+        return subprocess.CompletedProcess([], 0, stdout="NOTA: 9", stderr="")
+    r = painel.rodar_um("hermes", "revisor", REV, "p", tmp_path, executar=executar)
+    assert not r["valida"] and r["erro"]
+
+
+def test_usage_file_com_bytes_invalidos_nao_derruba(tmp_path):
+    def executar(hermes, perfil, prompt, rev, uso_p):
+        uso_p.write_bytes(b"\xff\xfe\x00{")
+        return subprocess.CompletedProcess([], 0, stdout="NOTA: 9", stderr="")
+    assert not painel.rodar_um("hermes", "revisor", REV, "p", tmp_path, executar=executar)["valida"]
+
+
+def _perfil_limpo(raiz: Path) -> Path:
+    (raiz / "memories").mkdir(parents=True)
+    (raiz / "memories" / "MEMORY.md").write_text("", encoding="utf-8")
+    (raiz / "SOUL.md").write_text(painel.SOUL_PADRAO + "\n", encoding="utf-8")
+    (raiz / "hooks").mkdir()
+    (raiz / "plugins").mkdir()
+    return raiz
+
+
+def test_perfil_limpo_passa_no_disco(tmp_path):
+    assert painel.conferir_perfil_no_disco(_perfil_limpo(tmp_path)) == []
+
+
+@pytest.mark.parametrize("estraga", [
+    lambda p: (p / "memories" / "MEMORY.md").write_text("Cassiano prefere tabelas", encoding="utf-8"),
+    lambda p: (p / "memories" / "USER.md").write_text("nome: X", encoding="utf-8"),
+    lambda p: (p / "SOUL.md").write_text("Você é o assistente do Cassiano.", encoding="utf-8"),
+    lambda p: (p / "hooks" / "pre.sh").write_text("echo", encoding="utf-8"),
+    lambda p: (p / "plugins" / "x").mkdir(),
+])
+def test_perfil_com_memoria_soul_hook_ou_plugin_e_recusado(tmp_path, estraga):
+    p = _perfil_limpo(tmp_path)
+    estraga(p)
+    assert painel.conferir_perfil_no_disco(p)
+
+
+def test_perfil_inexistente_e_recusado(tmp_path):
+    assert painel.conferir_perfil_no_disco(tmp_path / "nao_existe")
+    assert painel.conferir_perfil_no_disco(None)
+
+
+def test_isolamento_exige_disco_limpo_resposta_exata_e_modelo_certo(tmp_path):
+    ok_uso = {"model": "claude-opus-5-5", "provider": "anthropic"}
+    limpo = _perfil_limpo(tmp_path / "limpo")
+
+    def faz(stdout, uso):
+        def executar(hermes, perfil, prompt, rev, uso_p):
+            uso_p.write_text(json.dumps(uso), encoding="utf-8")
+            return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+        return executar
+    v = painel.verificar_isolamento
+    assert v("h", "r", [REV], executar=faz("NENHUM", ok_uso), pasta=limpo) == 0
+    assert v("h", "r", [REV], executar=faz("NENHUMA memória, o usuário é X", ok_uso), pasta=limpo) == 1
+    assert v("h", "r", [REV], executar=faz("NENHUM", {"model": "outro", "provider": "x"}), pasta=limpo) == 1
+    sujo = _perfil_limpo(tmp_path / "sujo")
+    (sujo / "memories" / "MEMORY.md").write_text("algo", encoding="utf-8")
+    assert v("h", "r", [REV], executar=faz("NENHUM", ok_uso), pasta=sujo) == 1  # o modelo não confessa; o disco sim
+
+    def estoura(*a, **k):
+        raise subprocess.TimeoutExpired("hermes", 1)
+    assert v("h", "r", [REV], executar=estoura, pasta=limpo) == 1
+
+
+def test_painel_recusa_rodar_com_perfil_sujo(tmp_path, monkeypatch):
+    sujo = _perfil_limpo(tmp_path / "p")
+    (sujo / "memories" / "MEMORY.md").write_text("algo", encoding="utf-8")
+    monkeypatch.setattr(painel, "pasta_do_perfil", lambda h, p: sujo)
+    chamou = []
+    monkeypatch.setattr(painel, "rodar_um", lambda *a, **k: chamou.append(1))
+    ped = tmp_path / "ped.md"
+    ped.write_text("Avalie.", encoding="utf-8")
+    assert painel.main([str(ped)]) == 2 and not chamou
 
 
 def _falso(stdout="NOTA: 9", rc=0, grava_uso=None):
@@ -105,7 +196,11 @@ def test_painel_do_repositorio_e_valido():
 
 
 @pytest.mark.parametrize("dados", [{"revisores": [{"id": "a", "provider": "x"}], "perfil": "r"},
-                                   {"revisores": [REV]}, {"revisores": [REV], "perfil": "default"}])
+                                   {"revisores": [REV]}, {"revisores": [REV], "perfil": "default"},
+                                   {"revisores": [], "perfil": "r"},
+                                   {"revisores": [REV, dict(REV, model="outro")], "perfil": "r"},
+                                   {"revisores": [dict(REV, id="../x")], "perfil": "r"},
+                                   {"revisores": [dict(REV, provider="openrouter")], "perfil": "r"}])
 def test_painel_mal_configurado_falha(tmp_path, dados):
     p = tmp_path / "p.json"
     p.write_text(json.dumps(dados), encoding="utf-8")

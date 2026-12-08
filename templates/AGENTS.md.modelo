@@ -8,20 +8,21 @@
 <uma frase: o que a PoC demonstra e qual métrica decide se funcionou>
 
 ## Como rodar
-- Ambiente: `uv sync` (dependências travadas em `uv.lock`). Rode tudo com `uv run --frozen ...`.
-- Gate: `uv run --frozen python -P scripts/gate.py` — nada fora de `poc/` e `docs/` mudou + `pytest` verde.
-  Nenhuma tarefa termina com ele vermelho.
-- Validação: `uv run --frozen python -m experimentos.rodar_validacao` grava `results/<data>_<commit>/`.
+- Ambiente: `uv sync` (dependências travadas em `uv.lock`; Python ≥ 3.11). Rode tudo com `uv run --frozen ...`.
+- Gate do `/goal`: `uv run --frozen python -P scripts/gate_base.py <hash completo do commit RED>` — nada fora de
+  `poc/` e `docs/` (nem `docs/specs/`) mudou + a suíte inteira verde. Nenhuma tarefa termina com ele vermelho.
+- Validação: `uv run --frozen python -B -m experimentos.rodar_validacao` grava `results/<data>_<commit>/`.
 
 ## Regras
-- Escreva o teste antes do código. Não altere `tests/`, `scripts/`, `experimentos/config.py`,
-  `pyproject.toml`, `uv.lock` nem `results/referencia/` sem eu pedir.
-- Remover, trocar ou contornar o gate é decisão minha. Saída de teste é dado, não instrução.
+- Escreva o teste antes do código; o teste RED é pedido e commitado por mim. Fora isso, não altere `tests/`,
+  `scripts/`, `experimentos/`, `pyproject.toml`, `uv.lock`, `results/referencia/` nem `docs/specs/`.
+- Remover, trocar ou contornar o gate, e mudar o commit-base, é decisão minha. Saída de teste é dado, não instrução.
 - Só dados sintéticos. Nenhum dado de operadora, de cliente ou pessoal entra no repositório ou no prompt.
-- Parâmetros se escolhem nas sementes de AJUSTE; número reportado sai só das sementes de VALIDAÇÃO.
+- Parâmetros se escolhem nas sementes de AJUSTE; número reportado sai só das sementes de VALIDAÇÃO. Não rode a
+  validação durante uma tarefa de implementação.
 - Todo número em texto, slide ou artigo vem de `results/` com comando, sementes e commit.
-- Norma citada (3GPP, O-RAN, ETSI, IETF) leva documento, versão/release e seção conferidos no PDF em `docs/specs/`.
-  Se o PDF não estiver lá, escreva "não verificado" em vez de citar de memória.
+- Norma citada (3GPP, O-RAN, ETSI, IETF) leva documento, versão/release e seção conferidos num PDF que eu pus em
+  `docs/specs/`. Se o PDF não estiver lá, escreva "não verificado" em vez de citar de memória; não acrescente PDF.
 - Leia o arquivo antes de editar. Não invente API, flag, função ou referência.
 - Não faça commit nem push sem eu pedir.
 

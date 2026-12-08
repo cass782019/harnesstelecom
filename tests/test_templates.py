@@ -50,3 +50,16 @@ def test_instalador_copia_e_check_fica_verde(tmp_path):
     assert instalar.main(["--check"], raiz=tmp_path) == 1
     assert instalar.main(["--sim"], raiz=tmp_path) == 0
     assert instalar.main(["--check"], raiz=tmp_path) == 0
+
+
+def test_documentacao_ensina_so_o_comando_de_gate_atual():
+    """O comando com pipe (`git show ... | python -`) sai 0 se a extração falha: não pode voltar aos textos."""
+    textos = [RAIZ / "README.md", RAIZ / "templates" / "AGENTS.md.modelo",
+              *sorted((RAIZ / "templates" / "skills").glob("*/SKILL.md"))]
+    for t in textos:
+        txt = t.read_text(encoding="utf-8")
+        assert "| uv run --frozen python -P -" not in txt, t
+        assert "python -P - --base" not in txt, t
+        assert "use o novo commit como base" not in txt, t
+    skill = (RAIZ / "templates" / "skills" / "tdd-com-gate" / "SKILL.md").read_text(encoding="utf-8")
+    assert "/goal gate add uv run --frozen python -P scripts/gate_base.py <BASE>" in skill
