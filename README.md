@@ -68,6 +68,11 @@ A validação exige `-X pycache_prefix=.cache_vazio` na linha de comando: assim 
 `__pycache__` do projeto, nem antes do primeiro import (um `.pyc` plantado lá rodaria no lugar do fonte). O cálculo
 roda num processo-filho com `-I` e cache vazio; recusa código não commitado. A proveniência é autodeclarada pelo
 próprio processo: a defesa do número **publicado** é a CI, que recalcula num checkout limpo e compara com a referência.
+O `__pycache__` do projeto **não é confiável**: um `.pyc` por data também é forjável (data e tamanho ficam no próprio
+cabeçalho). O gate e a validação não o leem; o `pytest` manual e o processo-pai do `ajustar` leem — por isso eles
+servem para você trabalhar, não como prova. A referência atual foi conferida pela execução de CI listada em
+[Actions](https://github.com/cass782019/harnesstelecom/actions) para o commit gravado em `proveniencia.json`; o
+gatilho por push deste repositório não dispara (só o manual), causa não identificada.
 Os dois detectores passam pelo mesmo ajuste, com o mesmo critério (F1, depois menos falsos positivos em séries
 sem pico). No detector por janela há empate entre (21; 5,0) e (25; 5,0), desfeito pela janela menor. Com 4
 sementes (8 picos) o ajuste é grosseiro: é um exemplo, não um estudo. **Declarado:** a grade do baseline foi
@@ -96,7 +101,7 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    ```
    /goal <critério verificável>
    /goal pause
-   /goal gate add uv run --no-sync python -I "<lançador impresso pelo instalador>" <BASE>
+   /goal gate add <LINHA INTEIRA impressa pelo instalador, com o hash completo no lugar de <BASE>>
    /goal resume
    ```
    O lançador (fora do projeto) extrai `scripts/gate.py` de `<BASE>` e o executa — editar `scripts/gate.py` ou
@@ -116,9 +121,12 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    **Remover o gate ou mudar a base é decisão sua**, depois de ler `git diff <base antiga>`.
    Limites declarados: uma mudança feita e desfeita dentro do pytest não é vista; um agente com shell ainda pode
    mexer no `.git`, na `.venv` ou no próprio lançador em `~/.harnesstelecom/`. O git do gate ignora `refs/replace`,
-   hooks e as variáveis `GIT_*`, e usa o `uv` por caminho absoluto (um `uv.bat` na pasta não é chamado); `.pyc`
-   forjado por hash no projeto fica vermelho. Antes de aceitar, rode também `git status` (mostra arquivo não
-   rastreado, que o `git diff` não mostra).
+   hooks, `core.attributesFile` global e as variáveis `GIT_*`, e usa o `uv` por caminho absoluto. Fica vermelho:
+   arquivo marcado `skip-worktree`/`assume-unchanged` (o `git status` não o mostraria), arquivo ignorado em
+   `tests/`, `scripts/`, `experimentos/`, `revisao/` ou `docs/specs/`, qualquer `.py`/`.pth`/`.pyc` ignorado fora
+   de `__pycache__` e `.venv/`, e `.pyc` por hash não conferido. Cada caso de cada `parametrize` do teste RED é
+   exigido. Antes de aceitar, rode `git status --ignored` e `git ls-files -v | grep -v '^H'` (este último lista
+   arquivos que o git deixou de olhar).
 4. **Validar** (skill `validar-resultado-poc`).
 5. **Revisar** (skill `revisao-por-painel`):
    ```bash

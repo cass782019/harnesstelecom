@@ -31,5 +31,6 @@ def rodar_isolado(modulo: str, argv: list[str]) -> int:
                   f"sys.argv = [{modulo!r}] + sys.argv[1:]; "
                   f"runpy.run_module({modulo!r}, run_name='__main__', alter_sys=True)")
         env = dict(os.environ, **{_MARCA: str(pyc), "PYTHONIOENCODING": "utf-8"})
+        env.pop("PYTHONPYCACHEPREFIX", None)
         return subprocess.run([sys.executable, "-I", "-X", f"pycache_prefix={pyc}", "-c", codigo, *argv],
                               cwd=RAIZ, env=env).returncode

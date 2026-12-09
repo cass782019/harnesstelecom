@@ -19,15 +19,16 @@ Qualquer mudança de comportamento no código da PoC (novo detector, nova métri
    ```
    /goal <critério verificável, com as sementes de AJUSTE>
    /goal pause
-   /goal gate add uv run --no-sync python -I "<lançador impresso pelo instalador>" <BASE>
+   /goal gate add <LINHA INTEIRA impressa pelo instalador, com o hash completo no lugar de <BASE>>
    /goal resume
    ```
-   Use exatamente esse comando, com o hash literal. O lançador roda o `scripts/gate.py` gravado em `<BASE>`
+   Cole a linha que `scripts/instalar_harness.py` imprimiu (uv com caminho absoluto, lançador fora do projeto), sem
+   reconstruí-la; só troque `<BASE>` pelo hash literal. O lançador roda o `scripts/gate.py` gravado em `<BASE>`
    (editar `scripts/gate.py` ou `scripts/gate_base.py` não muda o que roda) e o gate fica vermelho se:
    algo fora de `poc/` e `docs/`, ou em `docs/specs/`, mudou desde `<BASE>` (mesmo commitado); um caso de teste
    de `<BASE>` não rodou, falhou ou foi pulado; ou `<BASE>` não é um hash completo.
-5. Quando o gate ficar verde, leia `git status` (arquivo não rastreado não aparece no diff) e o diff inteiro
-   (`git diff <BASE>`) antes de aceitar.
+5. Quando o gate ficar verde, leia `git status --ignored`, `git ls-files -v | grep -v '^H'` (arquivo que o git
+   deixou de olhar) e o diff inteiro (`git diff <BASE>`) antes de aceitar.
 
 ## Pitfalls
 - O `/goal` começa a rodar assim que é criado: sem o `pause`, o juiz pode encerrar antes do gate existir.

@@ -33,12 +33,13 @@ def lancador(raiz: Path = RAIZ, pasta: Path = PASTA_LANCADOR) -> tuple[Path, Pat
     return origem, pasta / f"gate_base-{sha}.py"
 
 
-def comando_goal(destino: Path) -> str:
+def comando_goal(destino: Path) -> str | None:
     """Comando do /goal com caminho ABSOLUTO do uv: no Windows o cmd.exe acharia um uv.bat da pasta atual antes
-    do PATH."""
+    do PATH. Sem uv no PATH devolve None: não imprimimos um comando relativo como se fosse o endurecido."""
     uv = shutil.which("uv")
-    uv = f'"{Path(uv).resolve().as_posix()}"' if uv else "uv"
-    return f'/goal gate add {uv} run --no-sync python -I "{destino.as_posix()}" <BASE>'
+    if not uv:
+        return None
+    return f'/goal gate add "{Path(uv).resolve().as_posix()}" run --no-sync python -I "{destino.as_posix()}" <BASE>'
 
 
 def plano(raiz: Path = RAIZ) -> list[tuple[Path, Path]]:
@@ -88,8 +89,13 @@ def main(argv: list[str] | None = None, raiz: Path | None = None, pasta_lancador
     print("\nPronto. Agora libere as skills do projeto:  hermes skills trust .")
     if any(d.name.startswith("gate_base-") for _, d in pares):
         lanc = [d for _, d in pares if d.name.startswith("gate_base-")][0]
-        print("Comando do gate no /goal (troque <BASE> pelo hash completo do commit RED):")
-        print("  " + comando_goal(lanc))
+        cmd = comando_goal(lanc)
+        if cmd is None:
+            print("ATENÇÃO: não achei o `uv` no PATH. Instale o uv e rode este instalador de novo: o comando do\n"
+                  "/goal precisa do caminho ABSOLUTO do uv, e não vou imprimir uma versão relativa.")
+            return 3
+        print("Comando do gate no /goal — COLE ESTA LINHA INTEIRA, só trocando <BASE> pelo hash completo do RED:")
+        print("  " + cmd)
     return 0
 
 

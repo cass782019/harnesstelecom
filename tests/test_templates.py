@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 RAIZ = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("instalar", RAIZ / "scripts" / "instalar_harness.py")
 instalar = importlib.util.module_from_spec(_spec)
@@ -62,7 +64,7 @@ def test_documentacao_ensina_so_o_comando_de_gate_atual():
         assert "python -P - --base" not in txt, t
         assert "use o novo commit como base" not in txt, t
     skill = (RAIZ / "templates" / "skills" / "tdd-com-gate" / "SKILL.md").read_text(encoding="utf-8")
-    assert '/goal gate add uv run --no-sync python -I "<lançador impresso pelo instalador>" <BASE>' in skill
+    assert '/goal gate add <LINHA INTEIRA impressa pelo instalador, com o hash completo no lugar de <BASE>>' in skill
     for t in textos:  # o lançador da árvore do projeto não é o comando do /goal (o agente pode editá-lo)
         assert "python -P scripts/gate_base.py" not in t.read_text(encoding="utf-8"), t
 
@@ -81,3 +83,37 @@ def test_instalador_copia_o_lancador_para_fora_do_projeto(tmp_path, capsys):
     assert copiados[0].read_text(encoding="utf-8") == "print('x')\n"
     assert copiados[0].as_posix() in capsys.readouterr().out
     assert instalar.main(["--check"], raiz=raiz, pasta_lancador=fora) == 0
+
+
+def _proj_minimo(tmp_path: Path) -> Path:
+    raiz = tmp_path / "proj"
+    (raiz / "templates" / "skills" / "a").mkdir(parents=True)
+    (raiz / "scripts").mkdir()
+    (raiz / "templates" / "AGENTS.md.modelo").write_text("modelo", encoding="utf-8")
+    (raiz / "templates" / "skills" / "a" / "SKILL.md").write_text("skill", encoding="utf-8")
+    (raiz / "scripts" / "gate_base.py").write_text("print('x')\n", encoding="utf-8")
+    return raiz
+
+
+def test_documentacao_nao_ensina_uv_relativo_no_goal():
+    textos = [RAIZ / "README.md", RAIZ / "templates" / "AGENTS.md.modelo",
+              *sorted((RAIZ / "templates" / "skills").glob("*/SKILL.md"))]
+    for t in textos:
+        assert "/goal gate add uv " not in t.read_text(encoding="utf-8"), t
+
+
+def test_instalador_sem_uv_nao_imprime_comando_relativo(tmp_path, capsys, monkeypatch):
+    raiz = _proj_minimo(tmp_path)
+    monkeypatch.setattr(instalar.shutil, "which", lambda nome: None)
+    assert instalar.main(["--sim"], raiz=raiz, pasta_lancador=tmp_path / "fora") == 3
+    out = capsys.readouterr().out
+    assert "/goal gate add" not in out and "uv" in out
+
+
+def test_instalador_imprime_uv_absoluto(tmp_path, capsys):
+    raiz = _proj_minimo(tmp_path)
+    if instalar.shutil.which("uv") is None:
+        pytest.skip("uv fora do PATH")
+    assert instalar.main(["--sim"], raiz=raiz, pasta_lancador=tmp_path / "fora") == 0
+    linha = [ln for ln in capsys.readouterr().out.splitlines() if "/goal gate add" in ln][0]
+    assert Path(linha.split('"')[1]).is_absolute()

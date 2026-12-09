@@ -17,11 +17,25 @@ from __future__ import annotations
 
 import sys
 
-# Antes de importar QUALQUER módulo do projeto (no filho isolado o prefixo também está definido).
-if __name__ == "__main__" and not sys.pycache_prefix:
-    print("Recusado: rode com a flag na linha de comando:\n"
-          "  uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao")
-    sys.exit(1)
+# Confere a flag `-X pycache_prefix=.cache_vazio` vinda da LINHA DE COMANDO (sys._xoptions) e o caminho exato;
+# PYTHONPYCACHEPREFIX ou outro prefixo é recusado. No filho isolado (_isolado.py) o prefixo é um tmp vazio próprio.
+# Limite: com `python -m`, o pacote experimentos/__init__.py (vazio, protegido pelo gate) é importado antes desta
+# linha; a checagem vale para todo o resto do projeto.
+if __name__ == "__main__":
+    import os as _os
+    from pathlib import Path as _P
+    _xopt = str(getattr(sys, "_xoptions", {}).get("pycache_prefix", ""))
+    _marca = _os.environ.get("HARNESSTELECOM_PYCACHE_VAZIO")  # o filho de _isolado.py: prefixo = tmp vazio do pai
+    _no_filho = bool(_marca and sys.flags.isolated and _xopt and _P(_xopt).resolve() == _P(_marca).resolve())
+    if not _no_filho and (_xopt.replace("\\", "/").rstrip("/") not in (".cache_vazio", "./.cache_vazio")
+                          or _os.environ.get("PYTHONPYCACHEPREFIX")):
+        import shutil as _sh
+        for _p in {_xopt, _os.environ.get("PYTHONPYCACHEPREFIX", "")} - {""}:
+            if _P(_p).resolve() == (_P(__file__).resolve().parents[1] / ".cache_vazio"):
+                _sh.rmtree(_p, ignore_errors=True)  # o Python já pode ter criado a pasta ao importar o pacote
+        print("Recusado: rode exatamente com a flag na linha de comando (sem PYTHONPYCACHEPREFIX):\n"
+              "  uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao")
+        sys.exit(1)
 
 import argparse  # noqa: E402
 import datetime as dt  # noqa: E402

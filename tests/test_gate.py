@@ -365,3 +365,91 @@ def test_pyc_forjado_por_hash_e_vermelho(repo, lancador):
     destino = repo / "poc" / "__pycache__" / f"m.cpython-{sys.version_info[0]}{sys.version_info[1]}.pyc"
     py_compile.compile(str(falso), cfile=str(destino), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
     assert gate_goal(repo, lancador, base) == 2
+
+
+# ---- R5 ----
+
+@pytest.mark.parametrize("corpo", [
+    # def dentro de if: o pytest coleta, a AST de nível de módulo não via (GPT R5, achado 1)
+    "if True:\n    def test_a():\n        assert g() == 1\n\n    def test_b():\n        import pytest\n"
+    "        pytest.exit('cedo', returncode=0)\n",
+    # classe Test* com herança: casos herdados
+    "class Base:\n    def test_a(self):\n        assert g() == 1\n\nclass TestX(Base):\n    pass\n",
+    # atribuição de nome test_*
+    "def _t():\n    assert g() == 1\n\ntest_a = _t\n",
+    # nenhum test_* (inventário vazio)
+    "def ajuda():\n    return g()\n",
+])
+def test_red_com_forma_de_teste_nao_inventariavel_e_vermelho(repo, lancador, corpo):
+    verde(repo)
+    (repo / "tests" / "test_zz_red.py").write_text("from poc.novo import g\n\n" + corpo, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "RED forma estranha")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "poc" / "novo.py").write_text("def g():\n    return 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_red_com_classe_test_simples_continua_aceito(repo, lancador):
+    verde(repo)
+    (repo / "tests" / "test_zz_red.py").write_text(
+        "from poc.novo import g\n\nclass TestG:\n    def test_a(self):\n        assert g() == 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "RED classe")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "poc" / "novo.py").write_text("def g():\n    return 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 0
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_skip_worktree_e_assume_unchanged_sao_vermelhos(repo, lancador, flag):
+    """Opus R5 A: com a marca, `git diff` e `git status` não leem o disco, e o pytest roda o teste afrouxado."""
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-index", flag, "tests/test_m.py")
+    (repo / "tests" / "test_m.py").write_text("def test_f():\n    assert True\n\ndef test_g():\n    assert True\n",
+                                              encoding="utf-8")
+    assert _git(repo, "status", "--porcelain") == ""  # o humano não veria nada
+    assert gate_goal(repo, lancador, base) == 2
+
+
+@pytest.mark.parametrize("plantado", ["tests/env/conftest.py", "tests/poc.pyc", "poc/x.pyc", "scripts/build/a.txt"])
+def test_arquivo_ignorado_em_lugar_proibido_e_vermelho(repo, lancador, plantado):
+    """Opus R5 B: com um .gitignore típico (*.pyc, env/, build/), o arquivo some do diff e do git status."""
+    (repo / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n*.pyc\nenv/\nbuild/\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "gitignore tipico")
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    alvo = repo / plantado
+    alvo.parent.mkdir(parents=True, exist_ok=True)
+    alvo.write_bytes(b"x = 1\n")
+    assert _git(repo, "status", "--porcelain", "--", plantado) == ""
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_ignorado_tolerado_nao_derruba(repo, lancador):
+    (repo / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n.venv/\nresults/\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "gitignore")
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    (repo / ".venv" / "lib").mkdir(parents=True)
+    (repo / ".venv" / "lib" / "x.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "results").mkdir()
+    (repo / "results" / "m.json").write_text("{}", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 0
+
+
+def test_pytest_exit_no_segundo_caso_do_parametrize_do_red_e_vermelho(repo, lancador):
+    """Opus R5 D: o JUnit é gravado no fim; test_p[2] some, e antes bastava 'um caso de cada função'."""
+    verde(repo)
+    (repo / "tests" / "test_zz_red.py").write_text(
+        "import pytest\nfrom poc.novo import g\n\n@pytest.mark.parametrize('n', [1, 2])\n"
+        "def test_p(n):\n    assert g(n) == n\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "RED param")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "poc" / "novo.py").write_text(
+        "import pytest\ndef g(n):\n    if n == 2:\n        pytest.exit('cedo', returncode=0)\n    return n\n",
+        encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+    (repo / "poc" / "novo.py").write_text("def g(n):\n    return n\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 0

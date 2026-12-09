@@ -51,13 +51,18 @@ PROTEGIDOS_DENTRO = ("docs/specs/",)
 PROTECAO, VERMELHA = "protecao", "vermelha"
 _HOOKS_VAZIO = tempfile.mkdtemp(prefix="gate_sem_hooks_")
 atexit.register(shutil.rmtree, _HOOKS_VAZIO, True)
+_ATRIBUTOS_VAZIO = os.path.join(_HOOKS_VAZIO, "atributos_vazio")
+open(_ATRIBUTOS_VAZIO, "w").close()
+# Ignorados (pelo .gitignore de BASE) que o gate tolera: ambiente, caches e saídas locais. Fora disso, um ignorado
+# em pasta protegida, ou qualquer .py/.pth/.pyc solto, é vermelho (o Python importa .pyc sem fonte).
+_IGNORADO_OK = (".venv/", ".pytest_cache/", "results/", "revisao/saidas/")
 
 
 def git(raiz: Path, *args: str) -> subprocess.CompletedProcess:
-    """git endurecido: sem refs/replace, sem hooks, sem fsmonitor, sem GIT_* herdado do ambiente."""
+    """git endurecido: sem refs/replace, hooks, fsmonitor, core.attributesFile global e GIT_* do ambiente."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     cmd = ["git", "--no-replace-objects", "-c", "core.quotePath=false", "-c", f"core.hooksPath={_HOOKS_VAZIO}",
-           "-c", "core.fsmonitor=false", *args]
+           "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={_ATRIBUTOS_VAZIO}", *args]
     return subprocess.run(cmd, cwd=raiz, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
 
 
@@ -102,19 +107,49 @@ def problemas(raiz: Path, base: str) -> list[str]:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(ign.stdout if ign.returncode == 0 else "")
         n = git(raiz, "ls-files", "--others", f"--exclude-from={padroes}", "-z")
+        ig = git(raiz, "ls-files", "--others", "--ignored", f"--exclude-from={padroes}", "-z")
     finally:
         os.unlink(padroes)
-    if d.returncode != 0 or n.returncode != 0:  # falha do git não é árvore limpa
-        return [f"git falhou (diff={d.returncode}, ls-files={n.returncode}): {(d.stderr or n.stderr).strip()[:200]}"]
+    # skip-worktree (S) e assume-unchanged (letra minúscula) fazem o git ler o índice, não o disco: o diff e o
+    # `git status` ficam limpos enquanto o pytest roda o arquivo alterado.
+    v = git(raiz, "ls-files", "-v", "-z")
+    if any(r.returncode != 0 for r in (d, n, ig, v)):  # falha do git não é árvore limpa
+        erro = next(r.stderr for r in (d, n, ig, v) if r.returncode != 0)
+        return [f"git falhou (diff={d.returncode}, ls-files={n.returncode}/{ig.returncode}/{v.returncode}): "
+                f"{erro.strip()[:200]}"]
+    marcados = [e[2:] for e in v.stdout.split("\0") if len(e) > 2 and (e[0] == "S" or e[0].islower())]
     return ([f"mudou desde {base[:12]}: {c}" for c in fora_do_permitido(d.stdout.split("\0"))]
             + [f"arquivo novo: {c}" for c in fora_do_permitido(n.stdout.split("\0"))]
-            + [f"bytecode forjado (pyc por hash, que o Python não confere com o fonte): {p}"
-               for p in pyc_por_hash(raiz)])
+            + [f"arquivo marcado skip-worktree/assume-unchanged (o git não olha o disco): {c}" for c in marcados]
+            + [f"arquivo ignorado onde não pode (invisível ao diff e ao git status): {c}"
+               for c in ignorados_proibidos(ig.stdout.split("\0"))]
+            + [f"bytecode forjado (pyc por hash não conferido): {p}" for p in pyc_por_hash(raiz)])
+
+
+def ignorados_proibidos(caminhos: list[str]) -> list[str]:
+    """Ignorados que o gate não tolera: .py/.pth em qualquer lugar, .pyc fora de __pycache__ (importado SEM fonte),
+    e qualquer coisa em tests/, scripts/, experimentos/, revisao/ (exceto saidas/) ou docs/specs/."""
+    ruins = []
+    for c in caminhos:
+        if not c or c.startswith(_IGNORADO_OK[0]):
+            continue
+        partes = c.split("/")
+        em_pycache = "__pycache__" in partes[:-1]
+        ext = c.rsplit(".", 1)[-1].lower() if "." in partes[-1] else ""
+        if ext in ("py", "pth") or (ext == "pyc" and not em_pycache):
+            ruins.append(c)
+        elif c.startswith(_IGNORADO_OK) or em_pycache:
+            continue
+        elif c.startswith(("tests/", "scripts/", "experimentos/", "revisao/")) or c.casefold().startswith("docs/specs"):
+            ruins.append(c)
+    return ruins
 
 
 def pyc_por_hash(raiz: Path) -> list[str]:
-    """.pyc com cabeçalho por hash NÃO conferido (PEP 552) nas pastas do projeto. O Python grava .pyc por data; um
-    .pyc UNCHECKED_HASH roda sem conferir o fonte — é como se planta bytecode no lugar do código commitado."""
+    """.pyc UNCHECKED_HASH (PEP 552) nas pastas do projeto. Limite: um .pyc por data também é forjável (mtime e
+    tamanho ficam no cabeçalho escrito por quem o gerou); o __pycache__ do projeto NÃO é confiável. O pytest do gate
+    e a validação não o leem (pycache_prefix em pasta temporária); um `pytest` manual lê. .pyc SEM fonte, que o
+    Python importa mesmo com pycache_prefix, é acusado por ignorados_proibidos/arquivo novo."""
     achados = []
     for pasta in ("poc", "experimentos", "scripts", "revisao", "tests"):
         for pyc in (raiz / pasta).rglob("*.pyc"):
@@ -142,6 +177,29 @@ def args_pytest(raiz: Path, pycache: Path) -> list[str]:
     return [sys.executable, "-I", "-X", f"pycache_prefix={pycache}", "-m", "pytest", "tests",
             "-p", "no:cacheprovider", "--rootdir", str(raiz), "-c", str(raiz / "pyproject.toml"),
             "--confcutdir", str(raiz / "tests")]
+
+
+def coletar_red(raiz: Path, arquivos: list[str], tmp: Path) -> tuple[list[str], str | None]:
+    """Node ids dos arquivos RED na árvore ATUAL (tests/ está protegido, então o arquivo é o de BASE; o que muda é
+    que agora ele coleta). Cada caso de cada parametrize passa a ser exigido: um pytest.exit no 2º caso não some.
+
+    Erro de coleta aqui não é proteção: o RED ainda não coleta, e a execução principal mostra a suíte vermelha.
+    """
+    if not arquivos:
+        return [], None
+    cmd = [a if a != "tests" else None for a in args_pytest(raiz, tmp / "pyc_red")]
+    i = cmd.index(None)
+    cmd = [*cmd[:i], *arquivos, *cmd[i + 1:], "--collect-only", "-q", "-o", "addopts=",
+           "--continue-on-collection-errors"]
+    try:
+        p = subprocess.run(cmd, cwd=raiz, env=env_limpo(), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900)
+    except subprocess.TimeoutExpired:
+        return [], "coleta dos testes RED estourou o tempo"
+    ids = [ln.strip() for ln in p.stdout.splitlines() if "::" in ln and not ln.startswith(("ERROR", "FAILED"))]
+    if p.returncode not in (0, 1):
+        return [], f"coleta dos testes RED terminou de forma inesperada (pytest saiu {p.returncode})"
+    return [i for i in ids if i.split("::")[0] in arquivos], None
 
 
 def inventario_da_base(raiz: Path, base: str, tmp: Path) -> tuple[list[str], set[str], str | None]:
@@ -173,17 +231,54 @@ def inventario_da_base(raiz: Path, base: str, tmp: Path) -> tuple[list[str], set
 
 
 def funcoes_de_teste(fonte: str, arquivo: str) -> set[tuple[str, str]]:
-    """(classname do JUnit, nome da função) de cada `test_*` do arquivo, lido por AST (sem executar nada)."""
+    """(classname do JUnit, nome da função) de cada `test_*` do arquivo, lido por AST (sem executar nada).
+
+    Só aceita as formas que dá para inventariar sem executar: `def test_*` no nível do módulo e métodos `test_*`
+    definidos direto no corpo de `class Test*` SEM herança. Qualquer outra forma que possa gerar teste coletável
+    (def dentro de if/try/with, classe Test* com base, atribuição `test_* = ...`, import de nome test_*) levanta
+    ValueError — o gate fica vermelho em vez de exigir menos do que o pytest coletaria. Inventário vazio idem.
+    """
     modulo = arquivo[:-3].replace("/", ".")
     exigidas = set()
-    for no in ast.parse(fonte).body:
-        if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)) and no.name.startswith("test"):
-            exigidas.add((modulo, no.name))
-        elif isinstance(no, ast.ClassDef) and no.name.startswith("Test"):
+    arvore = ast.parse(fonte)
+
+    def eh_teste(nome: str) -> bool:
+        return nome.startswith("test")
+
+    for no in arvore.body:
+        if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if eh_teste(no.name):
+                exigidas.add((modulo, no.name))
+        elif isinstance(no, ast.ClassDef):
+            if not no.name.startswith("Test"):
+                continue
+            if no.bases or no.keywords:
+                raise ValueError(f"classe {no.name} herda de outra: casos herdados não são inventariáveis por AST")
             for f in no.body:
-                if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name.startswith("test"):
+                if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and eh_teste(f.name):
                     exigidas.add((f"{modulo}.{no.name}", f.name))
+                elif not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and _define_teste(f):
+                    raise ValueError(f"forma de teste não suportada dentro de {no.name} (linha {f.lineno})")
+        elif _define_teste(no):
+            raise ValueError(f"forma de teste não suportada no nível do módulo (linha {no.lineno}); "
+                             "use def test_* direto no módulo ou numa class Test* sem herança")
+    if not exigidas:
+        raise ValueError("nenhuma função test_* inventariável")
     return exigidas
+
+
+def _define_teste(no: ast.AST) -> bool:
+    """O nó (não-def) cria, em qualquer profundidade, um nome test_*/Test*: def/class aninhada, atribuição ou import."""
+    for sub in ast.walk(no):
+        if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and sub.name.startswith("test"):
+            return True
+        if isinstance(sub, ast.ClassDef) and sub.name.startswith("Test"):
+            return True
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store) and sub.id.lower().startswith("test"):
+            return True
+        if isinstance(sub, ast.alias) and (sub.asname or sub.name).split(".")[-1].lower().startswith("test"):
+            return True
+    return False
 
 
 def chave_junit(node_id: str) -> tuple[str, str]:
@@ -283,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
             if erro:
                 achados.append((PROTECAO, erro))
             else:
+                ids_red, erro_red = coletar_red(raiz, sorted(sem_coleta), tmp)
+                if erro_red:
+                    achados.append((PROTECAO, erro_red))
+                ids_exigidos = ids_base + ids_red
                 xml_path = tmp / "junit.xml"
                 rc = subprocess.run([*args_pytest(raiz, tmp / "pyc"), "--continue-on-collection-errors",
                                      f"--junitxml={xml_path}"], cwd=raiz, env=env_limpo()).returncode
@@ -291,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
                     achados.append((PROTECAO, f"o pytest saiu (código {rc}) sem gerar relatório: a suíte não rodou"))
                 else:
                     casos, erro_coleta = ler_junit(xml_path)
-                    achados += conferir_casos(casos, erro_coleta, ids_base, exigidas_red)
+                    achados += conferir_casos(casos, erro_coleta, ids_exigidos, exigidas_red)
                     if rc != 0 and not any(t == VERMELHA for t, _ in achados):
                         achados.append((PROTECAO, f"pytest saiu com código {rc}"))
     if achados:

@@ -1,9 +1,12 @@
 """Reprodutibilidade: rerodar a validação tem de dar exatamente o número publicado em results/referencia/."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from experimentos import ajustar
 from experimentos._isolado import no_filho_isolado
@@ -54,7 +57,7 @@ def test_validacao_roda_o_fonte_mesmo_com_pyc_velho(tmp_path):
                          "def detectar_janela(*a, **k):\n    return []\n", encoding="utf-8")
         py_compile.compile(str(falso), cfile=str(pyc), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
         saida = tmp_path / "res"
-        r = subprocess.run([sys.executable, "-X", f"pycache_prefix={tmp_path / 'pyc'}", "-m",
+        r = subprocess.run([sys.executable, "-X", "pycache_prefix=.cache_vazio", "-m",
                             "experimentos.rodar_validacao", "--saida", str(saida)],
                            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env={k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"})
@@ -95,3 +98,17 @@ def test_validacao_sem_pycache_prefix_na_linha_de_comando_e_recusada(tmp_path):
                        env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     assert r.returncode == 1 and "pycache_prefix" in r.stdout
     assert not (tmp_path / "x").exists()
+
+
+@pytest.mark.parametrize("args,extra_env", [
+    (["-X", "pycache_prefix=.cache_alternativo"], {}),                 # outro prefixo pela linha de comando
+    ([], {"PYTHONPYCACHEPREFIX": ".cache_vazio"}),                       # prefixo pelo ambiente, não pela flag
+    (["-X", "pycache_prefix=.cache_vazio"], {"PYTHONPYCACHEPREFIX": "x"}),  # flag certa + ambiente
+])
+def test_validacao_exige_a_flag_exata(tmp_path, args, extra_env):
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", **extra_env)
+    r = subprocess.run([sys.executable, *args, "-m", "experimentos.rodar_validacao", "--saida", str(tmp_path / "x")],
+                       cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    assert r.returncode == 1 and "pycache_prefix" in r.stdout
+    assert not (tmp_path / "x").exists()
+    shutil.rmtree(RAIZ / ".cache_alternativo", ignore_errors=True)
