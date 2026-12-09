@@ -7,7 +7,8 @@
   "processo": {
     "executavel": "python.exe",
     "isolado": true,
-    "cache_de_bytecode": "pasta temporária vazia (experimentos/_isolado.py)"
+    "cache_de_bytecode": "pasta temporária vazia (experimentos/_isolado.py)",
+    "nota": "autodeclarado pelo próprio processo; a defesa do número publicado é a CI"
   },
   "sementes_validacao": [
     101,
@@ -47,19 +48,19 @@
     3,
     7
   ],
-  "commit": "f889381b228254f1f71db528b4e5071fd9b1d948e67657bae70303fdc345ddce",
+  "commit": "2955c8db6848ee4dc0bf6cebc9c4acef18e9ccac53e18f7e716f6bcf07561b52",
   "sha256_fontes": {
     "experimentos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "experimentos/_isolado.py": "2e64be8d3a128d1f207557dc3e1591a51d61241ae4ccdd7852951a830b541b1c",
     "experimentos/ajustar.py": "a26aee05391b4de37d50eeafa4c1aa26d3f750fc34a6fa4a7eda42d2b35fd3df",
     "experimentos/config.py": "1866c0ad9fb8094b0104ab1e9caaecd9135e49114cd11fc37a1d1212cf2268c7",
     "experimentos/metricas.py": "64678ed42513893107cd1f4a258aa4ddf03b0e8a7f7abfae6a6ebbb891ae7260",
-    "experimentos/rodar_validacao.py": "83048bdca33db8a298e178c42e03a4a2d9514256cc884eb37014db253adc2243",
+    "experimentos/rodar_validacao.py": "724f3bd637e53ea6ff4e3dcc3a1496e663743653030fc08bb69ae383de4b3b28",
     "poc/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "poc/detector.py": "e1b8786d226726ca499c387de7a756fd89c37464afebbdbbf1d5f9f3d1daee55",
     "poc/kpi_sintetico.py": "b440ad46e19617c21c69d3f029fae242ad07c002476e1ba5e33e8941045a127e"
   },
-  "uv_lock_sha256": "dc307be19b1a083d8fdc4cc147f232788aceff18215f1e1322fa669b0a15cd20",
+  "uv_lock_sha256": "4e75ae535656dfdcc311a7cfec8f1f46a3c3b2ab217e296d734875373ced243c",
   "python": "3.13.14",
   "sistema": "Windows",
   "uv": "uv 0.11.33 (fece32fc5 2026-07-28 x86_64-pc-windows-msvc)",
