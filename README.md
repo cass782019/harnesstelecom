@@ -143,6 +143,44 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    (o campo é o que o Hermes registrou: pega fallback, não troca feita dentro do provedor).
    O consolidado traz a mediana das notas válidas.
 
+## Revisão deste repositório pelo painel
+
+O próprio harness passou pelo painel de 3 IAs (perfil isolado, toolset `todo`, modelo conferido no `--usage-file`
+de cada chamada). Os revisores **leram o código; não executaram nada**. Cada achado foi reproduzido aqui antes de ser
+corrigido ou descartado, e os ataques confirmados viraram testes em `tests/test_gate.py`.
+
+| Rodada | Engenharia (GPT-6 Astra) | Pesquisa (Claude Opus 5.5) | Segurança (Grok 4.7) | Média |
+|---|---|---|---|---|
+| R1 | sem nota | 7,0 | 4,5 | — |
+| R2 | sem nota | 7,5 | 6,5 | — |
+| R3 | 8,0 | 8,0 | 7,0 | 7,67 |
+| R4 | 8,5 | 8,5 | 6,5 | 7,83 |
+| **R5 (resultado oficial)** | **8,5** | **8,5** | **6,5** | **7,83** |
+
+- **Resultado oficial: R5**, a última rodada com os 3 revisores. A meta de média ≥ 8 **não foi atingida**; o revisor
+  de segurança ficou em 6,5 desde a R4.
+- As correções pedidas na R5 estão no código publicado (gate, validação, ajuste e painel). As notas da R5 avaliaram
+  a versão **anterior** a essas correções.
+- Uma R6 foi iniciada e **não conta**: o revisor de engenharia não respondeu (limite de uso da conta, HTTP 429).
+  Os achados dela foram conferidos e estão na tabela abaixo.
+
+### Achados que ficaram abertos
+
+| Achado | Situação |
+|---|---|
+| O código da PoC percebe que o gate só está listando os testes (`--collect-only`), sai cedo, e um `pytest.exit` no 2º caso de um `parametrize` do teste RED volta a passar | **Confirmado**: o gate fica verde quando deveria ficar vermelho |
+| Um filtro `clean` na config local do `.git` (`.git/config` + `.git/info/attributes`) faz o teste afrouxado parecer igual ao de `<BASE>` | **Confirmado**: o gate fica verde quando deveria ficar vermelho |
+| `scripts/instalar_harness.py` acha o `uv` com `shutil.which`, que no Windows procura primeiro na pasta atual | Não testado |
+| Os comandos deste README levam `uv` e `git` sem caminho: no `cmd.exe`, um `uv.exe`/`git.exe` plantado na raiz depois do gate verde é o que roda | Não testado |
+| `sitecustomize.py` ou um `argparse.py` na raiz entram nos processos da validação e do painel (o processo-filho põe a raiz na frente da biblioteca padrão) | Não testado |
+| A validação herda `GIT_DIR`/`GIT_WORK_TREE` do ambiente e pode gravar na proveniência o commit de outro clone | Não testado |
+| O inventário de `<BASE>` pode importar o `poc` da árvore de trabalho se ele estiver instalado em modo editável na `.venv` | Não feito |
+| Nada impede commitar `AGENTS.md` e as skills instaladas antes do commit-base | Não feito |
+
+Os dois confirmados exigem que o agente escreva código feito para enganar o gate ou mexa na pasta `.git`; os
+demais dependem de plantar arquivo ou variável de ambiente. Por isso este repositório é um **exemplo de harness com
+gates**, não um gate à prova de ataque: leia o diff antes de aceitar.
+
 ## Cuidados que valem para qualquer PoC
 
 - `hermes -z` aprova comandos sozinho. Use só com toolset restrito (como o painel faz), nunca na sessão que edita código.
