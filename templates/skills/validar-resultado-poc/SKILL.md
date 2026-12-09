@@ -14,8 +14,8 @@ Antes de qualquer número da PoC sair do repositório.
 2. `uv run --frozen python -m experimentos.ajustar --check`: os parâmetros de `config.py` dos DOIS
    detectores (o proposto e o baseline) são os que o ajuste escolhe olhando SÓ as sementes de ajuste.
    Se houver EMPATE, diga isso no texto.
-3. Faça commit. `uv run --frozen python -m experimentos.rodar_validacao` recusa código sujo, calcula num processo
-   novo com cache de bytecode vazio e grava em `results/<data>_<commit>/`: `metricas.json` (com IC de Wilson a
+3. Faça commit. `uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao` (a flag é obrigatória)
+   recusa código sujo, não lê bytecode do projeto, calcula num processo novo e grava em `results/<data>_<commit>/`: `metricas.json` (com IC de Wilson a
    95%) e `proveniencia.json` (argumentos, sementes, commit completo, hash dos fontes e do `uv.lock`, Python, SO, uv).
 4. Reporte o número citando a pasta de `results/` e o intervalo de confiança.
 

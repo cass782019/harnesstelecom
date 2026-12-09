@@ -1,24 +1,36 @@
 """Roda os detectores nas sementes de VALIDAÇÃO e grava o resultado com proveniência.
 
-Uso (da raiz do repositório):
-    uv run --frozen python -m experimentos.rodar_validacao [--saida results/<nome>] [--sobrescrever]
-O cálculo roda num processo novo com cache de bytecode vazio (experimentos/_isolado.py): um .pyc velho não entra
-no número. Grava em results/<data>_<commit>/: metricas.json (números) e proveniencia.json (o que de fato rodou).
+Uso (da raiz do repositório; a flag fica na LINHA DE COMANDO, antes de qualquer import do projeto):
+    uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao [--saida ...]
+Com `-X pycache_prefix=<pasta>` o Python procura bytecode SÓ nessa pasta, nunca nos __pycache__ do projeto: um .pyc
+velho ou plantado em poc/ ou experimentos/ não é lido. Sem a flag o script recusa rodar. O cálculo ainda roda num
+processo-filho com `-I` e cache vazio próprio (experimentos/_isolado.py). Ao terminar, `.cache_vazio/` é apagada;
+ela não está no .gitignore, então o gate fica vermelho se algo for plantado nela.
 Recusa rodar com mudanças não commitadas em poc/ ou experimentos/ (o número não teria commit). Uma mudança não
 commitada no uv.lock não é recusada: fica registrada pelo hash do uv.lock na proveniência.
 Recusa sobrescrever uma pasta que já tem resultado, salvo --sobrescrever.
+Limite declarado: quem escreve proveniencia.json é o próprio processo. Um agente com terminal pode plantar bytecode
+na pasta de prefixo entre duas execuções ou adulterar o interpretador; nenhum código Python do repositório se
+protege disso. A defesa do número PUBLICADO é a CI, que recalcula num checkout limpo e compara com a referência.
 """
 from __future__ import annotations
 
-import argparse
-import datetime as dt
-import hashlib
-import json
-import platform
-import shutil
-import subprocess
 import sys
-from pathlib import Path
+
+# Antes de importar QUALQUER módulo do projeto (no filho isolado o prefixo também está definido).
+if __name__ == "__main__" and not sys.pycache_prefix:
+    print("Recusado: rode com a flag na linha de comando:\n"
+          "  uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao")
+    sys.exit(1)
+
+import argparse  # noqa: E402
+import datetime as dt  # noqa: E402
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import platform  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 from experimentos._isolado import no_filho_isolado, rodar_isolado
 from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA, SEMENTES_AJUSTE, SEMENTES_VALIDACAO
@@ -76,7 +88,12 @@ def _versao_uv() -> str | None:
 def main(argv: list[str] | None = None) -> int:
     args_app = sys.argv[1:] if argv is None else list(argv)
     if not no_filho_isolado():
-        return rodar_isolado("experimentos.rodar_validacao", args_app)
+        try:
+            return rodar_isolado("experimentos.rodar_validacao", args_app)
+        finally:
+            prefixo = Path(sys.pycache_prefix) if sys.pycache_prefix else None
+            if prefixo is not None and prefixo.resolve() == (RAIZ / ".cache_vazio").resolve():
+                shutil.rmtree(prefixo, ignore_errors=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--saida", default=None)
     ap.add_argument("--sobrescrever", action="store_true")
@@ -105,7 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     prov = {
         "argumentos": args_app,
         "processo": {"executavel": Path(sys.executable).name, "isolado": bool(sys.flags.isolated),
-                     "cache_de_bytecode": "pasta temporária vazia (experimentos/_isolado.py)"},
+                     "cache_de_bytecode": "pasta temporária vazia (experimentos/_isolado.py)",
+                     "nota": "autodeclarado pelo próprio processo; a defesa do número publicado é a CI"},
         "sementes_validacao": list(SEMENTES_VALIDACAO),
         "sementes_ajuste_excluidas": list(SEMENTES_AJUSTE),
         "commit": commit,

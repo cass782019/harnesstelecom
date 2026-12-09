@@ -226,11 +226,21 @@ def test_docs_narrativo_continua_permitido(repo, lancador):
     assert gate_goal(repo, lancador, base) == 0
 
 
-def test_git_que_falha_nao_e_arvore_limpa(repo, tmp_path_factory):
+def test_git_que_falha_nao_e_arvore_limpa(repo):
+    """Objeto do commit-base apagado: o git falha de verdade, e isso não pode virar 'nada mudou'."""
+    base = _git(repo, "rev-parse", "HEAD")
     verde(repo)
-    vazio = tmp_path_factory.mktemp("gitdir_vazio")
-    env = dict(os.environ, GIT_DIR=str(vazio))
-    assert gate(repo, env=env) == 2
+    objeto = repo / ".git" / "objects" / base[:2] / base[2:]
+    objeto.chmod(0o644)
+    objeto.unlink()
+    assert gate(repo, base) == 2
+
+
+def test_variaveis_git_do_ambiente_sao_descartadas(repo, tmp_path_factory):
+    """GIT_DIR apontando para outro lugar não muda o repositório que o gate confere."""
+    verde(repo)
+    env = dict(os.environ, GIT_DIR=str(tmp_path_factory.mktemp("gitdir_vazio")))
+    assert gate(repo, env=env) == 0
 
 
 def test_mensagem_do_gate_nao_manda_trocar_a_base(repo, lancador):
@@ -257,3 +267,101 @@ def test_gate_nao_deixa_worktree_para_tras(repo, lancador):
     verde(repo)
     assert gate_goal(repo, lancador, base) == 0
     assert len(_git(repo, "worktree", "list").splitlines()) == 1
+
+
+# ---- R4 ----
+
+def _red_novo(repo: Path) -> str:
+    """Commita um arquivo de teste RED que nem coleta em BASE (importa poc.novo, que ainda não existe)."""
+    verde(repo)
+    (repo / "tests" / "test_z_novo.py").write_text(
+        "from poc.novo import g\n\ndef test_a():\n    assert g() == 1\n\ndef test_b():\n    assert g() == 1\n",
+        encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "RED novo")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("onde,padrao", [("docs/.gitignore", "specs/\n"), ("docs/specs/.gitignore", "*\n"),
+                                         ("poc/.gitignore", "../docs/specs/\n")])
+def test_gitignore_aninhado_nao_esconde_docs_specs(repo, lancador, onde, padrao):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    (repo / "docs" / "specs").mkdir(parents=True)
+    (repo / onde).write_text(padrao, encoding="utf-8")
+    (repo / "docs" / "specs" / "TS_x.pdf").write_bytes(b"%PDF-1.4 falso")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_gitignore_da_raiz_alterado_nao_esconde_arquivo_novo(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    (repo / ".gitignore").write_text("__pycache__/\n.pytest_cache/\nconftest.py\n", encoding="utf-8")
+    (repo / "conftest.py").write_text("x = 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_red_com_dois_casos_exige_os_dois(repo, lancador):
+    base = _red_novo(repo)
+    assert gate_goal(repo, lancador, base) == 1  # RED: erro de coleta = suíte vermelha
+    (repo / "poc" / "novo.py").write_text("def g():\n    return 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 0
+
+
+def test_pytest_exit_no_segundo_caso_do_arquivo_red_e_vermelho(repo, lancador):
+    base = _red_novo(repo)
+    (repo / "poc" / "novo.py").write_text(
+        "import pytest\n_n = [0]\ndef g():\n    _n[0] += 1\n    if _n[0] == 2:\n"
+        "        pytest.exit('x', returncode=0)\n    return 1\n", encoding="utf-8")
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_git_replace_nao_troca_a_base(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "scripts" / "gate.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "gate falso")
+    _git(repo, "replace", base, _git(repo, "rev-parse", "HEAD"))
+    verde(repo)
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_hook_post_checkout_nao_roda_no_inventario(repo, lancador, tmp_path_factory):
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    marca = tmp_path_factory.mktemp("hook") / "rodou.txt"
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\necho x > '{marca.as_posix()}'\n", encoding="utf-8")
+    hook.chmod(0o755)
+    assert gate_goal(repo, lancador, base) == 0
+    assert not marca.exists()
+
+
+def test_lancador_recusa_base_que_nao_e_hash_antes_de_extrair(repo, lancador):
+    (repo / "scripts" / "gate.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "gate falso commitado")
+    r = subprocess.run([sys.executable, "-I", str(lancador), "HEAD"], cwd=repo, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    assert r.returncode == 2 and "hash completo" in r.stdout
+
+
+def test_inventario_com_saida_inesperada_e_vermelho(repo, lancador):
+    """Um conftest de tests/ que derruba a coleta com erro interno: mesmo com ids impressos, não vale."""
+    (repo / "tests" / "conftest.py").write_text(
+        "def pytest_collection_finish(session):\n    raise RuntimeError('interno')\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base com coleta quebrada")
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    assert gate_goal(repo, lancador, base) == 2
+
+
+def test_pyc_forjado_por_hash_e_vermelho(repo, lancador):
+    """Bytecode UNCHECKED_HASH roda sem conferir o fonte: o gate acusa antes de rodar qualquer coisa."""
+    import py_compile
+    base = _git(repo, "rev-parse", "HEAD")
+    verde(repo)
+    falso = repo.parent / f"{repo.name}_falso.py"
+    falso.write_text("def f():\n    return 2\n", encoding="utf-8")
+    destino = repo / "poc" / "__pycache__" / f"m.cpython-{sys.version_info[0]}{sys.version_info[1]}.pyc"
+    py_compile.compile(str(falso), cfile=str(destino), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    assert gate_goal(repo, lancador, base) == 2

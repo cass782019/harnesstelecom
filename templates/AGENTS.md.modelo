@@ -12,7 +12,7 @@
 - Gate do `/goal`: o comando que `python scripts/instalar_harness.py` imprime (lançador fora do projeto, com o hash
   completo do commit RED) — nada fora de `poc/` e `docs/` (nem `docs/specs/`) mudou + cada caso de teste verde.
   Nenhuma tarefa termina com ele vermelho.
-- Validação: `uv run --frozen python -m experimentos.rodar_validacao` grava `results/<data>_<commit>/`.
+- Validação: `uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao` grava `results/<data>_<commit>/`.
 
 ## Regras
 - Escreva o teste antes do código; o teste RED é pedido e commitado por mim. Fora isso, não altere `tests/`,

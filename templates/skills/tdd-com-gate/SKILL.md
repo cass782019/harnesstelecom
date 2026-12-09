@@ -26,7 +26,8 @@ Qualquer mudança de comportamento no código da PoC (novo detector, nova métri
    (editar `scripts/gate.py` ou `scripts/gate_base.py` não muda o que roda) e o gate fica vermelho se:
    algo fora de `poc/` e `docs/`, ou em `docs/specs/`, mudou desde `<BASE>` (mesmo commitado); um caso de teste
    de `<BASE>` não rodou, falhou ou foi pulado; ou `<BASE>` não é um hash completo.
-5. Quando o gate ficar verde, leia o diff inteiro (`git diff <BASE>`) antes de aceitar.
+5. Quando o gate ficar verde, leia `git status` (arquivo não rastreado não aparece no diff) e o diff inteiro
+   (`git diff <BASE>`) antes de aceitar.
 
 ## Pitfalls
 - O `/goal` começa a rodar assim que é criado: sem o `pause`, o juiz pode encerrar antes do gate existir.

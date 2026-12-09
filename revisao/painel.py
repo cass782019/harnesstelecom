@@ -36,21 +36,26 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import yaml
+
 AQUI = Path(__file__).resolve().parent
 LIMITE_WINDOWS = 30_000  # a linha de comando do Windows aceita ~32 mil caracteres
 TIMEOUT_S = 1800
 NOTA_RX = re.compile(r"\W*NOTA\s*[:=]\s*\**\s*(\d{1,2}(?:[.,]\d{1,2})?)(?:\s*/\s*10)?\**"
                      r"(?:\s*(?:[—–-]\s*\S.*|\(.*\)\s*\S*.*)?)?", re.IGNORECASE)
 ID_RX = re.compile(r"[a-z0-9_-]{1,32}")
-_VALOR_CHAVE = r"(?:(?=[A-Za-z0-9_\-+/=]*\d)[A-Za-z0-9_\-+/=]{8,}|[A-Za-z0-9_\-+/=]{16,})(?![^\s\"',;)])"
+_VALOR_CHAVE = (r"(?:(?=[A-Za-z0-9_\-+/=.&!@#$%*]*\d)[A-Za-z0-9_\-+/=.&!@#$%*]{8,}|[A-Za-z0-9_\-+/=.&!@#$%*]{16,})"
+                r"(?![^\s\"',;)])")
+# senha real tem $, !, . etc.: para senha/password o valor é qualquer coisa sem espaço, 8+ com dígito ou símbolo
+_VALOR_SENHA = r"(?=\S*[\d!@#$%^&*.?])[^\s\"',;<>]{8,}"
 SEGREDO_RX = re.compile(
     r"(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
     r"|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|hf_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     # nome de chave + valor com CARA de chave (ASCII, sem espaço): 8+ caracteres com dígito, ou 16+ caracteres.
     # "api_key= minúsculo" e "token: placeholder" (texto de documentação) não disparam.
-    r"|[\"']?\b[A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d|senha)[\"']?\s*[:=]\s*[\"']?"
-    + _VALOR_CHAVE + r")",
+    r"|[\"']?\b[A-Za-z0-9_]*(?:api[_-]?key|secret|token)[\"']?\s*[:=]\s*[\"']?" + _VALOR_CHAVE
+    + r"|[\"']?\b[A-Za-z0-9_]*(?:passw(?:or)?d|senha)[\"']?\s*[:=]\s*[\"']?" + _VALOR_SENHA + r")",
     re.IGNORECASE)
 # SOUL.md padrão do Hermes (hermes_cli/default_soul.py, v0.20.6). Um perfil de revisor não deve ter outro.
 SOUL_PADRAO = (
@@ -219,11 +224,53 @@ def conferir_perfil_no_disco(pasta: Path | None) -> list[str]:
             erros.append(f"{sub}/ não está vazio: hook ou plugin roda junto com o revisor e o -t todo não o barra")
     cfg = pasta / "config.yaml"
     if cfg.exists():
-        texto = cfg.read_text(encoding="utf-8", errors="replace")
-        for chave in CHAVES_DE_PROMPT:
-            m = re.search(rf"^\s*{chave}:\s*(.*)$", texto, re.MULTILINE)
-            if m and m.group(1).strip() not in ("", '""', "''", "{}", "[]", "null", "~"):
-                erros.append(f"config.yaml define '{chave}' (texto extra no prompt do revisor)")
+        erros += conferir_config_yaml(cfg)
+    return erros
+
+
+class _SemChaveRepetida(yaml.SafeLoader):
+    """SafeLoader que recusa chave repetida num mapeamento (duas leituras do mesmo YAML não podem divergir)."""
+
+
+def _mapa_sem_repeticao(loader, node, deep=False):
+    vistos = set()
+    for k, _ in node.value:
+        chave = loader.construct_object(k, deep=deep)
+        if chave in vistos:
+            raise yaml.constructor.ConstructorError(None, None, f"chave repetida: {chave!r}", k.start_mark)
+        vistos.add(chave)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_SemChaveRepetida.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapa_sem_repeticao)
+
+
+def _valores_da_chave(dado, chave: str):
+    """Todos os valores de `chave` em qualquer nível do YAML carregado (personality fica em display:)."""
+    if isinstance(dado, dict):
+        for k, v in dado.items():
+            if k == chave:
+                yield v
+            yield from _valores_da_chave(v, chave)
+    elif isinstance(dado, list):
+        for item in dado:
+            yield from _valores_da_chave(item, chave)
+
+
+def conferir_config_yaml(cfg: Path) -> list[str]:
+    """Carrega o config.yaml do perfil com parser SEGURO; recusa YAML inválido e chave que põe texto no prompt."""
+    try:
+        dado = yaml.load(cfg.read_text(encoding="utf-8"), Loader=_SemChaveRepetida)
+    except (yaml.YAMLError, UnicodeDecodeError, OSError) as exc:
+        return [f"config.yaml ilegível ou inválido ({type(exc).__name__}); não dá para conferir o perfil"]
+    if dado is None:
+        return []
+    if not isinstance(dado, dict):
+        return ["config.yaml não é um mapeamento; não dá para conferir o perfil"]
+    erros = []
+    for chave in CHAVES_DE_PROMPT:
+        if any(v not in (None, "", {}, []) for v in _valores_da_chave(dado, chave)):
+            erros.append(f"config.yaml define '{chave}' (texto extra no prompt do revisor)")
     return erros
 
 

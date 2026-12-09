@@ -34,7 +34,11 @@ def lancador(raiz: Path = RAIZ, pasta: Path = PASTA_LANCADOR) -> tuple[Path, Pat
 
 
 def comando_goal(destino: Path) -> str:
-    return f'/goal gate add uv run --no-sync python -I "{destino.as_posix()}" <BASE>'
+    """Comando do /goal com caminho ABSOLUTO do uv: no Windows o cmd.exe acharia um uv.bat da pasta atual antes
+    do PATH."""
+    uv = shutil.which("uv")
+    uv = f'"{Path(uv).resolve().as_posix()}"' if uv else "uv"
+    return f'/goal gate add {uv} run --no-sync python -I "{destino.as_posix()}" <BASE>'
 
 
 def plano(raiz: Path = RAIZ) -> list[tuple[Path, Path]]:

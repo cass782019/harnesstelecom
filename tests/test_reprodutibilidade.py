@@ -54,7 +54,8 @@ def test_validacao_roda_o_fonte_mesmo_com_pyc_velho(tmp_path):
                          "def detectar_janela(*a, **k):\n    return []\n", encoding="utf-8")
         py_compile.compile(str(falso), cfile=str(pyc), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
         saida = tmp_path / "res"
-        r = subprocess.run([sys.executable, "-m", "experimentos.rodar_validacao", "--saida", str(saida)],
+        r = subprocess.run([sys.executable, "-X", f"pycache_prefix={tmp_path / 'pyc'}", "-m",
+                            "experimentos.rodar_validacao", "--saida", str(saida)],
                            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env={k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"})
         if r.returncode == 1 and "Recusado" in r.stdout and "commit" in r.stdout:
@@ -85,3 +86,12 @@ def test_metricas_uma_implementacao():
     assert wilson(0, 0) is None
     lo, hi = wilson(53, 60)
     assert lo < 53 / 60 < hi and 0 <= lo and hi <= 1
+
+
+def test_validacao_sem_pycache_prefix_na_linha_de_comando_e_recusada(tmp_path):
+    """Sem a flag, um .pyc plantado em experimentos/__pycache__ rodaria antes de qualquer checagem do projeto."""
+    r = subprocess.run([sys.executable, "-m", "experimentos.rodar_validacao", "--saida", str(tmp_path / "x")],
+                       cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    assert r.returncode == 1 and "pycache_prefix" in r.stdout
+    assert not (tmp_path / "x").exists()

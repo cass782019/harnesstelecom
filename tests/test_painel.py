@@ -43,7 +43,8 @@ def test_extrair_nota_so_na_primeira_linha(texto, esperado):
                                    "api_key=supersecretvalue", 'config = {"api_key": "abcd1234efgh"}',
                                    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x",
                                    "github_pat_" + "c" * 30, "password: hunter2hunter2", "senha=minhasenha123",
-                                   "hf_" + "d" * 34])
+                                   "hf_" + "d" * 34, "password: P@ss.w0rd!", "senha = Tr0c@r$enha",
+                                   "api_key=live.xxx.yyy1", "senha=Tr0ub4dor&3"])
 def test_pedido_com_segredo_e_detectado(texto):
     assert painel.achar_segredo("texto normal\n" + texto)
 
@@ -101,6 +102,13 @@ def test_perfil_limpo_passa_no_disco(tmp_path):
     lambda p: (p / "plugins" / "x").mkdir(),
     lambda p: (p / "config.yaml").write_text("display:\n  personality: pirata\n", encoding="utf-8"),
     lambda p: (p / "config.yaml").write_text("prefill_messages_file: x.json\n", encoding="utf-8"),
+    # R4: chaves entre aspas, estilo flow e bloco — o parser YAML pega o que a regex não pegava
+    lambda p: (p / "config.yaml").write_text('display:\n  "personality": "Texto pessoal"\n', encoding="utf-8"),
+    lambda p: (p / "config.yaml").write_text("'prefill_messages_file': 'C:/m.json'\n", encoding="utf-8"),
+    lambda p: (p / "config.yaml").write_text("{display: {personality: pirata}}\n", encoding="utf-8"),
+    lambda p: (p / "config.yaml").write_text("personalities:\n  x:\n    system_prompt: oi\n", encoding="utf-8"),
+    lambda p: (p / "config.yaml").write_text("display: [\n", encoding="utf-8"),  # YAML inválido
+    lambda p: (p / "config.yaml").write_text("a: 1\na: 2\n", encoding="utf-8"),  # chave repetida
 ])
 def test_perfil_com_memoria_soul_hook_ou_plugin_e_recusado(tmp_path, estraga):
     p = _perfil_limpo(tmp_path)

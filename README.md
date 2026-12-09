@@ -27,7 +27,7 @@ palavra é sua, lendo o diff.
 
 ## Começar
 
-Pré-requisitos: Python ≥ 3.11 (o gate usa `python -P`), [uv](https://docs.astral.sh/uv/), git e, para o painel,
+Pré-requisitos: Python ≥ 3.11 (versão testada na CI), [uv](https://docs.astral.sh/uv/), git e, para o painel,
 o Hermes instalado.
 
 ```bash
@@ -61,10 +61,13 @@ O nome do KPI e a granularidade são ilustrativos; a referência 3GPP **não foi
 
 ```bash
 uv run --frozen python -m experimentos.ajustar --check   # grade SÓ nas sementes de ajuste (1, 2, 3, 7) para os DOIS detectores
-uv run --frozen python -m experimentos.rodar_validacao   # 30 sementes de validação (101–130); recusa código sujo
+uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao   # 30 sementes (101–130)
 ```
 
-Os dois rodam o cálculo num processo novo, com cache de bytecode vazio: um `.pyc` velho não entra no número.
+A validação exige `-X pycache_prefix=.cache_vazio` na linha de comando: assim o Python nunca lê bytecode dos
+`__pycache__` do projeto, nem antes do primeiro import (um `.pyc` plantado lá rodaria no lugar do fonte). O cálculo
+roda num processo-filho com `-I` e cache vazio; recusa código não commitado. A proveniência é autodeclarada pelo
+próprio processo: a defesa do número **publicado** é a CI, que recalcula num checkout limpo e compara com a referência.
 Os dois detectores passam pelo mesmo ajuste, com o mesmo critério (F1, depois menos falsos positivos em séries
 sem pico). No detector por janela há empate entre (21; 5,0) e (25; 5,0), desfeito pela janela menor. Com 4
 sementes (8 picos) o ajuste é grosseiro: é um exemplo, não um estudo. **Declarado:** a grade do baseline foi
@@ -112,7 +115,10 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    Os ataques estão em `tests/test_gate.py`. O `/goal` pausa sozinho quando o gate continua vermelho.
    **Remover o gate ou mudar a base é decisão sua**, depois de ler `git diff <base antiga>`.
    Limites declarados: uma mudança feita e desfeita dentro do pytest não é vista; um agente com shell ainda pode
-   mexer no `.git`, na `.venv` ou no próprio lançador em `~/.harnesstelecom/`.
+   mexer no `.git`, na `.venv` ou no próprio lançador em `~/.harnesstelecom/`. O git do gate ignora `refs/replace`,
+   hooks e as variáveis `GIT_*`, e usa o `uv` por caminho absoluto (um `uv.bat` na pasta não é chamado); `.pyc`
+   forjado por hash no projeto fica vermelho. Antes de aceitar, rode também `git status` (mostra arquivo não
+   rastreado, que o `git diff` não mostra).
 4. **Validar** (skill `validar-resultado-poc`).
 5. **Revisar** (skill `revisao-por-painel`):
    ```bash
