@@ -1,9 +1,11 @@
 """Painel de revisão: o mesmo pedido para N modelos de famílias diferentes, via `hermes -z`.
 
 Uso:
-    python -m revisao.painel revisao/<pedido>.md            # roda o painel
-    python -m revisao.painel revisao/<pedido>.md --dry-run  # só mostra os comandos
-    python -m revisao.painel --verificar-isolamento         # confere que o perfil não vê memória sua
+    uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel revisao/<pedido>.md            # roda o painel
+    uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel revisao/<pedido>.md --dry-run  # só mostra os comandos
+    uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel --verificar-isolamento         # perfil não vê memória sua
+A flag é obrigatória: sem ela o Python leria o __pycache__ do projeto (o script recusa). O `hermes` é chamado por
+caminho absoluto achado no PATH fora da pasta do projeto.
 
 Cada revisor roda:
   * num PERFIL separado do Hermes (`-p revisor`, criado SEM --clone). ANTES de toda rodada o script confere os
@@ -39,6 +41,25 @@ from pathlib import Path
 import yaml
 
 AQUI = Path(__file__).resolve().parent
+
+
+def executavel_absoluto(nome: str) -> str | None:
+    """Caminho ABSOLUTO de um programa no PATH, ignorando entradas relativas, a pasta atual e o projeto (no Windows
+    um nome solto é procurado primeiro na pasta atual: um hermes.exe plantado na raiz rodaria no lugar do real)."""
+    import os
+    nomes = [nome + ext for ext in (".exe", ".cmd")] if os.name == "nt" else [nome]
+    proibidas = {AQUI.parent.resolve(), Path.cwd().resolve()}
+    for pasta in os.environ.get("PATH", "").split(os.pathsep):
+        if not pasta or not os.path.isabs(pasta):
+            continue
+        p = Path(pasta).resolve()
+        if any(p == x or x in p.parents for x in proibidas):
+            continue
+        for n in nomes:
+            exe = p / n
+            if exe.is_file() and os.access(exe, os.X_OK):
+                return str(exe)
+    return None
 LIMITE_WINDOWS = 30_000  # a linha de comando do Windows aceita ~32 mil caracteres
 TIMEOUT_S = 1800
 NOTA_RX = re.compile(r"\W*NOTA\s*[:=]\s*\**\s*(\d{1,2}(?:[.,]\d{1,2})?)(?:\s*/\s*10)?\**"
@@ -319,7 +340,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--verificar-isolamento", action="store_true")
     args = ap.parse_args(argv)
     perfil, revisores = carregar_painel(args.painel)
-    hermes = shutil.which("hermes") or "hermes"
+    hermes = executavel_absoluto("hermes")
+    if hermes is None:
+        print("Recusado: não achei o `hermes` no PATH fora da pasta do projeto (um hermes.exe na raiz não é usado).")
+        return 2
     if args.verificar_isolamento:
         return verificar_isolamento(hermes, perfil, revisores)
     if args.pedido is None:
@@ -366,4 +390,15 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _xopt = str(getattr(sys, "_xoptions", {}).get("pycache_prefix", ""))
+    if _xopt.replace("\\", "/").rstrip("/") not in (".cache_vazio", "./.cache_vazio") \
+            or __import__("os").environ.get("PYTHONPYCACHEPREFIX"):
+        shutil.rmtree(AQUI.parent / ".cache_vazio", ignore_errors=True)
+        print("Recusado: rode exatamente com a flag na linha de comando (sem PYTHONPYCACHEPREFIX):\n"
+              "  uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel ...\n"
+              "Sem ela o Python leria o __pycache__ do projeto, e um .pyc plantado rodaria no lugar deste arquivo.")
+        sys.exit(1)
+    try:
+        sys.exit(main())
+    finally:
+        shutil.rmtree(AQUI.parent / ".cache_vazio", ignore_errors=True)

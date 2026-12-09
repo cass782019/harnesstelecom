@@ -453,3 +453,38 @@ def test_pytest_exit_no_segundo_caso_do_parametrize_do_red_e_vermelho(repo, lanc
     assert gate_goal(repo, lancador, base) == 2
     (repo / "poc" / "novo.py").write_text("def g(n):\n    return n\n", encoding="utf-8")
     assert gate_goal(repo, lancador, base) == 0
+
+
+# ---- R6 ----
+
+def test_git_e_procurado_fora_da_raiz_mesmo_com_git_falso(repo, lancador, monkeypatch):
+    """Grok R5 N2: no Windows, um nome solto ('git') é procurado na pasta atual antes do PATH. O lançador e o gate
+    resolvem o git por caminho ABSOLUTO no PATH, ignorando a raiz do projeto, mesmo se ela estiver no PATH."""
+    import importlib.util
+    falso = repo / ("git.exe" if os.name == "nt" else "git")
+    shutil.copy2(sys.executable, falso)
+    if os.name != "nt":
+        falso.chmod(0o755)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("PATH", str(repo) + os.pathsep + os.environ.get("PATH", ""))
+    for arq in (lancador, repo / "scripts" / "gate.py"):
+        spec = importlib.util.spec_from_file_location(f"m_{arq.stem}", arq)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        assert m.GIT, arq
+        achado = Path(m.GIT).resolve()
+        assert achado != falso.resolve() and repo.resolve() not in achado.parents, (arq, achado)
+
+
+def test_gate_continua_funcionando_com_git_falso_na_raiz(repo, lancador):
+    base = _git(repo, "rev-parse", "HEAD")
+    falso = repo / ("git.exe" if os.name == "nt" else "git")
+    shutil.copy2(sys.executable, falso)
+    if os.name != "nt":
+        falso.chmod(0o755)
+    _git(repo, "add", "-A")  # o falso commitado em BASE: o gate não acusa "arquivo novo" por ele
+    _git(repo, "commit", "-qm", "git falso no repo")
+    base = _git(repo, "rev-parse", "HEAD")
+    assert gate_goal(repo, lancador, base) == 1  # RED: o git verdadeiro rodou, o pytest rodou e falhou
+    verde(repo)
+    assert gate_goal(repo, lancador, base) == 0

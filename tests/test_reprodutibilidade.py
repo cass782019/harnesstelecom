@@ -112,3 +112,14 @@ def test_validacao_exige_a_flag_exata(tmp_path, args, extra_env):
     assert r.returncode == 1 and "pycache_prefix" in r.stdout
     assert not (tmp_path / "x").exists()
     shutil.rmtree(RAIZ / ".cache_alternativo", ignore_errors=True)
+
+
+@pytest.mark.parametrize("modulo", ["experimentos.ajustar", "revisao.painel"])
+def test_ajuste_e_painel_exigem_a_flag(tmp_path, modulo):
+    """Grok R5 N3: sem -X pycache_prefix o Python lê o __pycache__ do projeto; os comandos documentados recusam."""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env.pop("PYTHONPYCACHEPREFIX", None)
+    r = subprocess.run([sys.executable, "-m", modulo, "--check" if "ajustar" in modulo else "--dry-run"],
+                       cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    assert r.returncode == 1 and "pycache_prefix" in r.stdout
+    assert not (RAIZ / ".cache_vazio").exists()

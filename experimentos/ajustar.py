@@ -1,7 +1,8 @@
 """Escolhe os parâmetros dos DOIS detectores olhando SÓ as sementes de ajuste (busca em grade).
 
-Uso:  python -m experimentos.ajustar            # mostra a grade e a escolha
-      python -m experimentos.ajustar --check    # sai com 1 se a escolha difere de config.py
+Uso:  uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.ajustar            # grade e escolha
+      uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.ajustar --check    # 1 se difere de config.py
+A flag é obrigatória (sem ela o Python leria o __pycache__ do projeto; o script recusa).
 Critério (igual para os dois): maior F1 nos picos; desempate por menos falsos positivos em séries sem pico,
 depois janela menor / limiar maior. Copie o resultado para PARAMS_JANELA e PARAMS_GLOBAL em config.py.
 O baseline (detector global) passa pelo mesmo ajuste para a comparação ser justa.
@@ -12,11 +13,15 @@ from __future__ import annotations
 import json
 import sys
 
-from experimentos._isolado import no_filho_isolado, rodar_isolado
-from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA, SEMENTES_AJUSTE
-from experimentos.metricas import contar, f1
-from poc.detector import detectar_global, detectar_janela
-from poc.kpi_sintetico import gerar_serie
+from experimentos._isolado import exigir_cache_vazio, limpar_cache_vazio, no_filho_isolado, rodar_isolado
+
+if __name__ == "__main__":
+    exigir_cache_vazio("experimentos.ajustar")
+
+from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA, SEMENTES_AJUSTE  # noqa: E402
+from experimentos.metricas import contar, f1  # noqa: E402
+from poc.detector import detectar_global, detectar_janela  # noqa: E402
+from poc.kpi_sintetico import gerar_serie  # noqa: E402
 
 JANELAS = (9, 13, 17, 21, 25)
 LIMIARES = (2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0)
@@ -57,7 +62,10 @@ def escolher() -> dict:
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     if argv is None and not no_filho_isolado():  # pela linha de comando: processo novo, cache de bytecode vazio
-        return rodar_isolado("experimentos.ajustar", args)
+        try:
+            return rodar_isolado("experimentos.ajustar", args)
+        finally:
+            limpar_cache_vazio()
     res = escolher()
     rc = 0
     for nome, publicado in (("janela", PARAMS_JANELA), ("global", PARAMS_GLOBAL)):

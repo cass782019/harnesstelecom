@@ -58,12 +58,38 @@ open(_ATRIBUTOS_VAZIO, "w").close()
 _IGNORADO_OK = (".venv/", ".pytest_cache/", "results/", "revisao/saidas/")
 
 
+def git_absoluto() -> str | None:
+    """Caminho ABSOLUTO do git, varrendo o PATH sem a pasta atual nem pastas dentro dela (no Windows um nome solto
+    é procurado primeiro na pasta atual: um git.exe plantado na raiz rodaria no lugar do verdadeiro)."""
+    aqui = Path.cwd().resolve()
+    nomes = ("git.exe",) if os.name == "nt" else ("git",)
+    for pasta in os.environ.get("PATH", "").split(os.pathsep):
+        if not pasta or not os.path.isabs(pasta):
+            continue
+        p = Path(pasta).resolve()
+        if p == aqui or aqui in p.parents:
+            continue
+        for nome in nomes:
+            exe = p / nome
+            if exe.is_file() and os.access(exe, os.X_OK):
+                return str(exe)
+    return None
+
+
+GIT = git_absoluto()
+
+
 def git(raiz: Path, *args: str) -> subprocess.CompletedProcess:
-    """git endurecido: sem refs/replace, hooks, fsmonitor, core.attributesFile global e GIT_* do ambiente."""
+    """git endurecido: caminho absoluto; sem refs/replace, hooks, fsmonitor, core.attributesFile global e GIT_*."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    cmd = ["git", "--no-replace-objects", "-c", "core.quotePath=false", "-c", f"core.hooksPath={_HOOKS_VAZIO}",
+    cmd = [GIT or "git-nao-encontrado", "--no-replace-objects", "-c", "core.quotePath=false",
+           "-c", f"core.hooksPath={_HOOKS_VAZIO}",
            "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={_ATRIBUTOS_VAZIO}", *args]
-    return subprocess.run(cmd, cwd=raiz, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    try:
+        return subprocess.run(cmd, cwd=raiz, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=env)
+    except OSError as exc:
+        return subprocess.CompletedProcess(cmd, 127, "", f"git não executou: {exc}")
 
 
 def raiz_do_repo() -> Path:
@@ -158,8 +184,9 @@ def pyc_por_hash(raiz: Path) -> list[str]:
                     cab = fh.read(8)
             except OSError:
                 continue
-            # PEP 552: bit 0 = pyc por hash, bit 1 = conferir o hash com o fonte. Perigoso é só o UNCHECKED (=1);
-            # o pytest grava os testes reescritos com CHECKED (=3), que o Python compara com o fonte.
+            # PEP 552: bit 0 = pyc por hash, bit 1 = conferir o hash. Este scanner só pega o UNCHECKED (=1), que nem
+            # finge conferir. NÃO é prova: por data (0) ou CHECKED (3) também são forjáveis (o cabeçalho é escrito
+            # por quem escreve o corpo). A defesa real é não ler o __pycache__ do projeto (pycache_prefix).
             if len(cab) == 8 and int.from_bytes(cab[4:8], "little") & 0b11 == 0b01:
                 achados.append(pyc.relative_to(raiz).as_posix())
     return achados

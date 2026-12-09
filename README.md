@@ -60,7 +60,7 @@ O nome do KPI e a granularidade são ilustrativos; a referência 3GPP **não foi
 ### Ajuste e validação nunca se misturam
 
 ```bash
-uv run --frozen python -m experimentos.ajustar --check   # grade SÓ nas sementes de ajuste (1, 2, 3, 7) para os DOIS detectores
+uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.ajustar --check   # grade SÓ nas sementes de ajuste (1, 2, 3, 7), DOIS detectores
 uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao   # 30 sementes (101–130)
 ```
 
@@ -68,9 +68,10 @@ A validação exige `-X pycache_prefix=.cache_vazio` na linha de comando: assim 
 `__pycache__` do projeto, nem antes do primeiro import (um `.pyc` plantado lá rodaria no lugar do fonte). O cálculo
 roda num processo-filho com `-I` e cache vazio; recusa código não commitado. A proveniência é autodeclarada pelo
 próprio processo: a defesa do número **publicado** é a CI, que recalcula num checkout limpo e compara com a referência.
-O `__pycache__` do projeto **não é confiável**: um `.pyc` por data também é forjável (data e tamanho ficam no próprio
-cabeçalho). O gate e a validação não o leem; o `pytest` manual e o processo-pai do `ajustar` leem — por isso eles
-servem para você trabalhar, não como prova. A referência atual foi conferida pela execução de CI listada em
+O `__pycache__` do projeto **não é confiável**: todo `.pyc` é forjável (por data ou por hash, o cabeçalho é escrito
+por quem escreve o corpo). Por isso validação, ajuste e painel exigem `-X pycache_prefix=.cache_vazio` na linha de
+comando e recusam rodar sem ela; o gate também não lê essa pasta. O `pytest` que você roda à mão lê: ele serve para
+trabalhar, não como prova. Git, uv e hermes são chamados por caminho absoluto achado no PATH fora do projeto. A referência atual foi conferida pela execução de CI listada em
 [Actions](https://github.com/cass782019/harnesstelecom/actions) para o commit gravado em `proveniencia.json`; o
 gatilho por push deste repositório não dispara (só o manual), causa não identificada.
 Os dois detectores passam pelo mesmo ajuste, com o mesmo critério (F1, depois menos falsos positivos em séries
@@ -132,8 +133,8 @@ Os números valem para **estes dados sintéticos** e não transferem para traço
    ```bash
    hermes profile create revisor                  # uma vez, SEM --clone, sem hook nem plugin
    hermes -p revisor auth add <provider>          # login em cada provedor de revisao/painel.json
-   python -m revisao.painel --verificar-isolamento   # arquivos do perfil + sondagem de cada modelo
-   python -m revisao.painel revisao/<pedido>.md      # --dry-run mostra os comandos
+   uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel --verificar-isolamento   # arquivos do perfil + sondagem
+   uv run --frozen python -X pycache_prefix=.cache_vazio -m revisao.painel revisao/<pedido>.md      # --dry-run mostra os comandos
    ```
    O painel recusa rodar — e a sondagem nem chama os modelos — se o perfil tiver memória (`MEMORY.md`/`USER.md`),
    `SOUL.md` diferente do padrão, algo em `hooks/` ou `plugins/`, ou `personality`/`prefill_messages_file` no

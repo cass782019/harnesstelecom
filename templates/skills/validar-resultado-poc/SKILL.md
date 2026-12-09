@@ -11,7 +11,7 @@ Antes de qualquer número da PoC sair do repositório.
 
 ## Procedure
 1. Gate verde: o comando do `/goal` impresso por `scripts/instalar_harness.py` (ou o gate da CI).
-2. `uv run --frozen python -m experimentos.ajustar --check`: os parâmetros de `config.py` dos DOIS
+2. `uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.ajustar --check`: os parâmetros de `config.py` dos DOIS
    detectores (o proposto e o baseline) são os que o ajuste escolhe olhando SÓ as sementes de ajuste.
    Se houver EMPATE, diga isso no texto.
 3. Faça commit. `uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.rodar_validacao` (a flag é obrigatória)

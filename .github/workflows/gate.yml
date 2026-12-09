@@ -26,7 +26,7 @@ jobs:
       - name: Gate (cada caso de teste verde, nada protegido mudou durante a execução)
         run: uv run --frozen python -I scripts/gate.py --ci
       - name: Ajuste continua escolhendo os parâmetros publicados (dois detectores)
-        run: uv run --frozen python -m experimentos.ajustar --check
+        run: uv run --frozen python -X pycache_prefix=.cache_vazio -m experimentos.ajustar --check
       - name: Validação rerodada é igual à referência publicada
         shell: bash
         run: |

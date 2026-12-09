@@ -46,7 +46,7 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from experimentos._isolado import no_filho_isolado, rodar_isolado
+from experimentos._isolado import executavel_absoluto, no_filho_isolado, rodar_isolado
 from experimentos.config import PARAMS_GLOBAL, PARAMS_JANELA, SEMENTES_AJUSTE, SEMENTES_VALIDACAO
 from experimentos.metricas import contar, f1, precisao, revocacao, wilson
 from poc.detector import detectar_global, detectar_janela
@@ -56,7 +56,10 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def _git(*args: str) -> str | None:
-    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=RAIZ)
+    git = executavel_absoluto("git")  # nunca um git.exe plantado na raiz
+    if git is None:
+        return None
+    r = subprocess.run([git, *args], capture_output=True, text=True, cwd=RAIZ)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -92,7 +95,7 @@ def _hash_fontes() -> dict:
 
 
 def _versao_uv() -> str | None:
-    uv = shutil.which("uv")
+    uv = executavel_absoluto("uv")
     if not uv:
         return None
     r = subprocess.run([uv, "--version"], capture_output=True, text=True)
