@@ -48,14 +48,14 @@
     3,
     7
   ],
-  "commit": "2955c8db6848ee4dc0bf6cebc9c4acef18e9ccac53e18f7e716f6bcf07561b52",
+  "commit": "9bc6e061270c784943e48b4d43500db7cd242c41fb8493a60a24bc83fdc60576",
   "sha256_fontes": {
     "experimentos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "experimentos/_isolado.py": "2e64be8d3a128d1f207557dc3e1591a51d61241ae4ccdd7852951a830b541b1c",
+    "experimentos/_isolado.py": "9f06ef955d4f3a4e03d4b6de4b9232bbd51ade691d01b9b9c0c7f39400e6ac4d",
     "experimentos/ajustar.py": "a26aee05391b4de37d50eeafa4c1aa26d3f750fc34a6fa4a7eda42d2b35fd3df",
     "experimentos/config.py": "1866c0ad9fb8094b0104ab1e9caaecd9135e49114cd11fc37a1d1212cf2268c7",
     "experimentos/metricas.py": "64678ed42513893107cd1f4a258aa4ddf03b0e8a7f7abfae6a6ebbb891ae7260",
-    "experimentos/rodar_validacao.py": "724f3bd637e53ea6ff4e3dcc3a1496e663743653030fc08bb69ae383de4b3b28",
+    "experimentos/rodar_validacao.py": "a86359867d3e81ceb1201d0baf70e0796e5541c62465ccdcd6e19b22ace9687c",
     "poc/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "poc/detector.py": "e1b8786d226726ca499c387de7a756fd89c37464afebbdbbf1d5f9f3d1daee55",
     "poc/kpi_sintetico.py": "b440ad46e19617c21c69d3f029fae242ad07c002476e1ba5e33e8941045a127e"
